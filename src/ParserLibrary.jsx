@@ -31,11 +31,12 @@ function ParserEditor({ parser, onSave, onCancel }) {
   const [code, setCode] = useState(parser?.code ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const nameInput = useRef(null);
+  const heading = useRef(null);
   const prompt = useCopyText(CLAUDE_PARSER_PROMPT, "Prompt copied. Paste it in Claude and attach your statement PDF.");
 
   useEffect(() => {
-    nameInput.current?.focus();
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
   }, []);
 
   async function handleSave(event) {
@@ -59,7 +60,7 @@ function ParserEditor({ parser, onSave, onCancel }) {
   return (
     <section className="parser-editor" aria-labelledby="parser-editor-title">
       <form className="card-body parser-form" onSubmit={handleSave}>
-        <h3 id="parser-editor-title">{parser ? "Edit parser" : "Add a parser"}</h3>
+        <h3 id="parser-editor-title" ref={heading} tabIndex={-1}>{parser ? "Edit parser" : "Add a parser"}</h3>
         {!parser && (
           <div className="parser-prompt">
             <h4>Generate a parser from a PDF</h4>
@@ -83,7 +84,7 @@ function ParserEditor({ parser, onSave, onCancel }) {
         )}
         <div className="field">
           <label htmlFor="custom-parser-name">Parser name</label>
-          <input id="custom-parser-name" ref={nameInput} maxLength={60} value={name} disabled={pending}
+          <input id="custom-parser-name" maxLength={60} value={name} disabled={pending}
             placeholder="e.g. Main bank account" onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
@@ -95,7 +96,8 @@ function ParserEditor({ parser, onSave, onCancel }) {
             Define <code>{CUSTOM_PARSER_ENTRY}</code>. Each page contains lines of <code>{"{ text, x, y }"}</code> items.
             Return <code>{"{ currency, transactions }"}</code> or <code>null</code> if the layout does not match.
             Transaction rows need <code>date</code> (YYYY-MM-DD), <code>description</code>, <code>amount</code> (e.g. "125.00"),
-            and <code>direction</code> ("debit" or "credit"). <code>balance</code> and <code>issues</code> are optional.
+            and <code>direction</code> ("debit" or "credit"). Keep the printed <code>balance</code>, <code>time</code>,
+            and <code>reference</code> when available. Return a stable <code>accountId</code> when the statement identifies the account.
           </p>
         </div>
         {error && <p className="notice error" role="alert"><CircleAlert size={18} /> {error}</p>}

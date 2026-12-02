@@ -14,8 +14,9 @@ WHAT THE FUNCTION MUST RETURN
 - currency: a three-letter uppercase currency code (for example, INR). Use the currency indicated by the statement format, never an arbitrary default.
 - transactions: one object per transaction, in statement order, with date (a real calendar date in YYYY-MM-DD), description (non-empty text), amount (an unsigned decimal string with exactly two decimal places, e.g. "1250.00"), and direction ("debit" for outflows or charges, "credit" for inflows, refunds, or payments credited to a card).
 - balance: optional on a transaction. When present, return the printed running balance as a two-decimal string without grouping separators, with a minus sign for a negative balance. Use null or omit it if no running balance is printed.
+- time and reference: optional strings. Preserve the printed transaction time and bank transaction reference when present. Keep leading zeroes and never infer missing values or use a row number as a reference.
 - issues: optional array of human-readable messages. If a recognized statement has unreadable or ambiguous transaction rows, missing tables, or missing required data, report the problem. Keep any complete rows for review; Ledger blocks saving if there are issues. If no rows can be read or a currency cannot be established, do not fabricate either.
-- Optionally return issuer, statementType, and period: { from, to } with valid YYYY-MM-DD dates when the PDF provides them.
+- Optionally return issuer, accountId, statementType, and period: { from, to } with valid YYYY-MM-DD dates when the PDF provides them. Use a stable string for accountId only if the statement identifies the account. Do not use the customer's name, generic headings, or non-unique masked digits as the account ID.
 
 EXTRACTION RULES
 - Read every transaction page, handle repeated headers and continuation lines, and skip opening and closing balance lines, summaries, totals, footers, and other non-transaction text.

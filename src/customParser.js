@@ -44,23 +44,37 @@ function isAmount(value, pattern) {
   return typeof value === "string" && pattern.test(value) && Number.isFinite(Number(value));
 }
 
+function isOptionalText(value) {
+  return value == null || (typeof value === "string" && Boolean(value.trim()));
+}
+
 export function validateCustomStatement(statement) {
-  const { issuer, statementType, currency, period, transactions, issues = [] } = statement ?? {};
+  const { issuer, accountId, statementType, currency, period, transactions, issues = [] } = statement ?? {};
   if (!Array.isArray(transactions) || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) {
     throw new Error("The parser must return a currency code and a transactions array.");
   }
   if (!Array.isArray(issues) || !issues.every((issue) => typeof issue === "string" && issue.trim())) {
     throw new Error("Parser issues must be an array of messages.");
   }
+  if (!isOptionalText(accountId)) {
+    throw new Error("The parser account ID must be non-empty text when provided.");
+  }
 
   const rows = transactions.map((row, index) => {
-    const { date, description, direction, amount, balance = null } = row ?? {};
+    const { date, description, direction, amount, balance = null, time, reference } = row ?? {};
     if (!isDate(date) || typeof description !== "string" || !description.trim() ||
         !["debit", "credit"].includes(direction) || !isAmount(amount, /^\d+\.\d{2}$/) ||
         (balance !== null && !isAmount(balance, /^-?\d+\.\d{2}$/))) {
       throw new Error(`Parser transaction ${index + 1} has an invalid date, description, direction, amount, or balance.`);
     }
-    return { date, description, direction, amount, balance };
+    if (!isOptionalText(time) || !isOptionalText(reference)) {
+      throw new Error(`Parser transaction ${index + 1} has an invalid time or transaction reference.`);
+    }
+    return {
+      date, description, direction, amount, balance,
+      ...(time != null && { time }),
+      ...(reference != null && { reference }),
+    };
   });
 
   if (period != null && (!isDate(period.from) || !isDate(period.to) || period.from > period.to)) {
@@ -71,6 +85,7 @@ export function validateCustomStatement(statement) {
     transactions: rows,
     issues: [...new Set(rows.length ? issues : [...issues, "No transactions were found in the statement."])],
     ...(typeof issuer === "string" && { issuer }),
+    ...(accountId != null && { accountId }),
     ...(typeof statementType === "string" && { statementType }),
     ...(period != null && { period: { from: period.from, to: period.to } }),
   };

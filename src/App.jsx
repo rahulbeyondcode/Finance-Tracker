@@ -6,6 +6,7 @@ import {
 import ParserLibrary from "./ParserLibrary.jsx";
 import { Expenses, Merchants } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
+import { TransactionArchive } from "./Transactions.jsx";
 import { EMPTY_WORKSPACE, STORAGE_KEY, getTaggedTransactions, loadWorkspace } from "./workspace.js";
 
 const pages = {
@@ -21,7 +22,7 @@ const pages = {
   },
   import: {
     title: "Statement imports",
-    description: "Turn PDF statements into transactions you can review and export.",
+    description: "Upload a PDF statement and review the transactions before saving.",
     Icon: FileUp,
   },
   parsers: {
@@ -29,6 +30,11 @@ const pages = {
     description: "Add, edit, and copy the functions that read your statements.",
     Icon: Layers3,
   },
+};
+
+const archivePage = {
+  title: "Transaction archive",
+  description: "Browse all rows from your saved statements.",
 };
 
 function readSavedWorkspace() {
@@ -45,9 +51,10 @@ export default function App() {
   const main = useRef(null);
   const [view, query] = hash.slice(1).split("?");
   const archive = view === "transactions";
-  const pageId = Object.hasOwn(pages, view) ? view : "import";
-  const { title, description } = pages[pageId];
+  const pageId = archive || Object.hasOwn(pages, view) ? view : "import";
+  const { title, description } = archive ? archivePage : pages[pageId];
   const params = new URLSearchParams(query);
+  const archiveParserId = archive ? params.get("parser") ?? "" : "";
   const { parsers, imports } = saved.data;
   const transactions = useMemo(() => {
     const byId = new Map(parsers.map((parser) => [parser.id, parser]));
@@ -83,13 +90,17 @@ export default function App() {
       main.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
-  }, [view, title, archive]);
+  }, [view, title, archive, archiveParserId]);
 
   function updateExpenseParams(nextParams) {
     const query = nextParams.toString();
     const nextHash = query ? `#expenses?${query}` : "#expenses";
     window.history.replaceState(window.history.state, "", nextHash);
     setHash(nextHash);
+  }
+
+  function updateSavedWorkspace(data) {
+    setSaved({ data, error: "" });
   }
 
   return (
@@ -133,23 +144,34 @@ export default function App() {
             {(pageId === "expenses" || pageId === "merchants") && (
               <a className="button secondary" href="#import"><FileUp size={17} /> Import a statement</a>
             )}
+            {pageId === "import" && imports.length > 0 && (
+              <a className="button secondary" href="#transactions"><ReceiptText size={17} /> Manage saved statements</a>
+            )}
           </div>
 
           {saved.error && <p className="notice error" role="alert"><CircleAlert size={18} /> {saved.error}</p>}
           <div hidden={pageId !== "import"}>
             <StatementImport
               workspace={saved.data}
-              transactions={transactions}
-              transactionParserId={archive ? params.get("parser") ?? "" : ""}
-              onSave={(data) => setSaved({ data, error: "" })}
+              onSave={updateSavedWorkspace}
             />
           </div>
+          {archive && (
+            <TransactionArchive
+              key={archiveParserId}
+              parsers={parsers}
+              transactions={transactions}
+              initialParserId={archiveParserId}
+              hasStatements={imports.length > 0}
+              onDelete={updateSavedWorkspace}
+            />
+          )}
           {pageId === "expenses" && (
             <Expenses rows={expenses} params={params} onParamsChange={updateExpenseParams} />
           )}
           {pageId === "merchants" && <Merchants rows={expenses} />}
           {pageId === "parsers" && (
-            <ParserLibrary parsers={parsers} imports={imports} onSave={(data) => setSaved({ data, error: "" })} />
+            <ParserLibrary parsers={parsers} imports={imports} onSave={updateSavedWorkspace} />
           )}
           <footer className="footer"><HardDrive size={15} /> Parser functions and transactions are saved in this browser.</footer>
         </main>

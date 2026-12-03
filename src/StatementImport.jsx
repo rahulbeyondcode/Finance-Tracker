@@ -7,21 +7,15 @@ import {
   FileText,
   FileUp,
   LoaderCircle,
-  ReceiptText,
   X,
 } from "lucide-react";
-import { ParserFilter, TransactionView } from "./Transactions.jsx";
+import { TransactionView } from "./Transactions.jsx";
 import { getTaggedTransactions, hasImported, saveImport } from "./workspace.js";
 import { countLabel } from "./transactionData.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
-export default function StatementImport({
-  workspace,
-  transactions,
-  transactionParserId,
-  onSave,
-}) {
+export default function StatementImport({ workspace, onSave }) {
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [pending, setPending] = useState("");
@@ -29,21 +23,12 @@ export default function StatementImport({
   const [saveError, setSaveError] = useState("");
   const [success, setSuccess] = useState("");
   const [preview, setPreview] = useState(null);
-  const [filter, setFilter] = useState(transactionParserId);
   const fileInput = useRef(null);
   const previewButton = useRef(null);
   const previewHeading = useRef(null);
   const successMessage = useRef(null);
   const { parsers, imports } = workspace;
   const locked = Boolean(pending);
-  const activeFilter = parsers.some(({ id }) => id === filter) ? filter : "";
-  const rows = activeFilter
-    ? transactions.filter(({ parserId }) => parserId === activeFilter)
-    : transactions;
-
-  useEffect(() => {
-    setFilter(transactionParserId);
-  }, [transactionParserId]);
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -350,34 +335,6 @@ export default function StatementImport({
           </div>
         </section>
       )}
-
-      <section
-        className="card saved-card"
-        id="transactions"
-        tabIndex={-1}
-        aria-labelledby="transactions-title"
-      >
-        <div className="card-heading">
-          <span className="heading-icon mint">
-            <ReceiptText size={21} />
-          </span>
-          <div>
-            <h2 id="transactions-title">Saved transactions</h2>
-            <p>Review and export transactions by parser.</p>
-          </div>
-          <ParserFilter
-            parsers={parsers}
-            value={activeFilter}
-            onChange={setFilter}
-          />
-        </div>
-        <TransactionView rows={rows} allowDownload />
-        {rows.length > 0 && (
-          <div className="table-footer">
-            {countLabel(rows.length, "transaction")}
-          </div>
-        )}
-      </section>
     </>
   );
 }

@@ -98,6 +98,12 @@ export async function saveImport(preview) {
   }, "The import could not be saved. Browser storage may be disabled or full.");
 }
 
+export async function deleteAllStatements() {
+  return updateWorkspace((workspace) => {
+    return { workspace: { ...workspace, imports: [] } };
+  }, "The statements could not be deleted. Browser storage may be disabled or full.");
+}
+
 export function getTaggedTransactions(statement, parser) {
   return statement.transactions.map((transaction, index) => ({
     key: `${statement.id ?? "preview"}-${index}`,

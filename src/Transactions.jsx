@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { Braces, ChevronDown, Download, List, ListFilter, ReceiptText } from "lucide-react";
-import { formatMoney, formatTransactionDate } from "./transactionData.js";
+import { useRef, useState } from "react";
+import { Braces, Check, ChevronDown, CircleAlert, Download, List, ListFilter, LoaderCircle, ReceiptText, Trash2 } from "lucide-react";
+import { countLabel, formatMoney, formatTransactionDate } from "./transactionData.js";
+import { deleteAllStatements } from "./workspace.js";
 
-export function ParserFilter({ parsers, value, onChange }) {
+function ParserFilter({ parsers, value, onChange }) {
   return (
     <label className="filter select-wrap">
       <ListFilter size={16} />
@@ -13,6 +14,83 @@ export function ParserFilter({ parsers, value, onChange }) {
       </select>
       <ChevronDown size={15} />
     </label>
+  );
+}
+
+function DeleteStatements({ disabled, onDelete }) {
+  const dialog = useRef(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [deleted, setDeleted] = useState(false);
+
+  async function handleDelete() {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const { workspace } = await deleteAllStatements();
+      dialog.current?.close();
+      onDelete(workspace);
+      setDeleted(true);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="archive-actions">
+      {deleted && disabled && <p className="notice success" role="status"><Check size={18} /> All imported statements deleted.</p>}
+      <button type="button" className="button danger-outline" disabled={disabled}
+        onClick={() => {
+          setError("");
+          dialog.current?.showModal();
+        }}>
+        <Trash2 size={16} /> Delete all imported statements
+      </button>
+      <dialog ref={dialog} className="confirm-dialog" aria-labelledby="delete-statements-title"
+        aria-describedby="delete-statements-description" onCancel={(event) => {
+          if (pending) event.preventDefault();
+        }}>
+        <h2 id="delete-statements-title">Delete all imported statements?</h2>
+        <p id="delete-statements-description">
+          This permanently removes every saved statement and transaction from this browser, across all parsers.
+          Saved parsers and merchant details will be kept.
+        </p>
+        {error && <p className="notice error" role="alert"><CircleAlert size={18} /> {error}</p>}
+        <div className="confirm-actions">
+          <button type="button" className="button secondary" disabled={pending} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="button danger" disabled={pending} onClick={handleDelete}>
+            {pending && <LoaderCircle className="spin" size={17} />} Delete all statements
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
+export function TransactionArchive({ parsers, transactions, initialParserId, hasStatements, onDelete }) {
+  const [filter, setFilter] = useState(initialParserId);
+  const activeFilter = parsers.some(({ id }) => id === filter) ? filter : "";
+  const rows = activeFilter
+    ? transactions.filter(({ parserId }) => parserId === activeFilter)
+    : transactions;
+
+  return (
+    <section className="card saved-card" id="transactions" tabIndex={-1} aria-labelledby="transactions-title">
+      <div className="card-heading">
+        <span className="heading-icon mint"><ReceiptText size={21} /></span>
+        <div>
+          <h2 id="transactions-title">Saved transactions</h2>
+          <p>Review and export transactions by parser.</p>
+        </div>
+        <ParserFilter parsers={parsers} value={activeFilter} onChange={setFilter} />
+      </div>
+      <DeleteStatements disabled={!hasStatements} onDelete={onDelete} />
+      <TransactionView rows={rows} allowDownload />
+      {rows.length > 0 && <div className="table-footer">{countLabel(rows.length, "transaction")}</div>}
+    </section>
   );
 }
 

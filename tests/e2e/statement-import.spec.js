@@ -138,7 +138,7 @@ test("previews all six exact transactions locally without sample or parser selec
   expect(JSON.parse(await review(page).getByLabel("Transaction JSON").innerText()))
     .toEqual(previewTransactions.map((row) => ({ ...row, parserId: workspace.parsers[0].id })));
 
-  await expect(saved(page).getByText("No transactions to show")).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
   expect(workspace.imports).toEqual([]);
   expect(unexpectedRequests).toEqual([]);
   await pageLink(page, "Parser Library").click();
@@ -151,8 +151,11 @@ test("creates and reuses named parsers, then filters and exports persisted JSON"
   await saveNewParser(page, "Main bank");
   await saveNewParser(page, "Household bank", otherIssuer);
 
+  await page.goto("/#transactions");
   await page.reload();
   await expect(transactionRows(saved(page))).toHaveCount(12);
+  await expect(button(page, "Choose PDF")).toHaveCount(0);
+  await pageLink(page, "Statement imports").click();
 
   const chooserEvent = page.waitForEvent("filechooser");
   await button(page, "Choose PDF").click();
@@ -165,7 +168,9 @@ test("creates and reuses named parsers, then filters and exports persisted JSON"
   await button(page, "Preview transactions").click();
   await expect(review(page).getByRole("cell", { name: "Corner Store" })).toBeVisible();
   await button(review(page), "Save transactions").click();
-  await expect(transactionRows(saved(page))).toHaveCount(18);
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
+  await expect(review(page)).toHaveCount(0);
+  await expect(saved(page)).toHaveCount(0);
 
   await page.reload();
   await pageLink(page, "Parser Library").click();
@@ -173,6 +178,8 @@ test("creates and reuses named parsers, then filters and exports persisted JSON"
   await expect(transactionRows(saved(page))).toHaveCount(12);
   await expect(saved(page).getByRole("cell", { name: "Corner Store" })).toBeVisible();
 
+  await page.getByLabel("Filter by parser").selectOption({ label: "All parsers" });
+  await expect(transactionRows(saved(page))).toHaveCount(18);
   await page.getByLabel("Filter by parser").selectOption({ label: "Household bank" });
   await expect(transactionRows(saved(page))).toHaveCount(6);
   await button(saved(page), "JSON").click();
@@ -254,7 +261,7 @@ test("duplicates are rejected by parser name or PDF content, even if the PDF was
   await form.getByLabel("Parser function", { exact: true }).fill(parserCode);
   await button(form, "Save parser").click();
   await expect(page.getByRole("alert")).toContainText("parser name is already in use");
-  await pageLink(page, "Statement imports").click();
+  await page.goto("/#transactions");
   await expect(transactionRows(saved(page))).toHaveCount(6);
 });
 
@@ -296,7 +303,7 @@ test("keeps the preview on a storage error and allows a clean retry", async ({ p
 
   await page.evaluate(() => window.restoreStorage());
   await button(review(page), "Save transactions").click();
-  await expect(transactionRows(saved(page))).toHaveCount(6);
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
   await pageLink(page, "Parser Library").click();
   await expect(library(page).getByRole("link", { name: "Main bank 6 transactions" })).toHaveCount(1);
 });
@@ -313,9 +320,6 @@ test("simultaneous saves from two tabs create just one import", async ({ page, c
     button(review(other), "Save transactions").click(),
   ]);
 
-  for (const tab of [page, other]) {
-    await expect(transactionRows(saved(tab))).toHaveCount(6);
-  }
   await expect.poll(async () => {
     const alerts = await Promise.all(
       [page, other].map((tab) => tab.getByRole("alert").allTextContents()),
@@ -326,6 +330,8 @@ test("simultaneous saves from two tabs create just one import", async ({ page, c
   expect(workspace.parsers).toHaveLength(1);
   expect(workspace.imports).toHaveLength(1);
   for (const tab of [page, other]) {
+    await tab.goto("/#transactions");
+    await expect(transactionRows(saved(tab))).toHaveCount(6);
     await pageLink(tab, "Parser Library").click();
     await expect(library(tab).getByRole("link", { name: /main bank 6 transactions/i })).toHaveCount(1);
   }
@@ -350,7 +356,7 @@ test("accepts a dropped PDF on a narrow viewport without widening the page", asy
   await expect(transactionRows(review(page))).toHaveCount(6);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await button(review(page), "Save transactions").click();
-  await expect(transactionRows(saved(page))).toHaveCount(6);
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Mobile bank.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
@@ -360,7 +366,7 @@ test("opens all four pages from the navigation at mobile width and restores dire
     ["Expenses", "No saved expenses yet"],
     ["Merchants", "No merchants yet"],
     ["Parser Library", "No saved parsers yet"],
-    ["Statement imports", "No transactions to show"],
+    ["Statement imports", "Import a statement"],
   ]) {
     const link = pageLink(page, name);
     await link.click();
@@ -389,7 +395,7 @@ test("lists all saved debits as expenses and leaves credits in the import archiv
   await expect(expenses.getByRole("cell", { name: "Household bank" })).toHaveCount(4);
   await expect(transactionRows(expenses).first()).toContainText("Electricity bill");
 
-  await pageLink(page, "Statement imports").click();
+  await page.goto("/#transactions");
   await expect(transactionRows(saved(page))).toHaveCount(12);
   await expect(saved(page).getByRole("cell", { name: "Salary credit" })).toHaveCount(2);
 });
@@ -481,7 +487,7 @@ test("groups merchant descriptions, sums spending, and opens the linked expenses
   await uploadPdf(page, "next.pdf", sampleWithText("Fresh Market", "FRESH MARKET"));
   await button(page, "Preview transactions").click();
   await button(review(page), "Save transactions").click();
-  await expect(transactionRows(saved(page))).toHaveCount(12);
+  await expect(page.getByRole("status")).toContainText("Saved 6 transactions");
   await pageLink(page, "Merchants").click();
 
   const directory = page.getByRole("region", { name: "Merchant directory" });
@@ -675,7 +681,9 @@ test("edits the parser name and code without changing its ID or rewriting past t
   await pageLink(page, "Statement imports").click();
   await button(review(page), "Save transactions").click();
   await expect(review(page).getByRole("alert")).toContainText("Preview the PDF again before saving");
+  await page.goto("/#transactions");
   await expect(saved(page).getByRole("cell", { name: "Current account" })).toHaveCount(6);
+  await pageLink(page, "Statement imports").click();
   await previewStatement(page);
   await expect(review(page).getByRole("cell", { name: "Edited: Corner Store" })).toBeVisible();
   await button(review(page), "Save transactions").click();
@@ -712,6 +720,7 @@ test("keeps imported rows for a retired built-in parser and lets the user replac
     workspace.parsers = [{ id, name, engineId: "sample-statement-v1" }];
     localStorage.setItem(key, JSON.stringify(workspace));
   }, { key: STORAGE_KEY, workspace: before });
+  await page.goto("/#transactions");
   await page.reload();
   await expect(saved(page).getByRole("cell", { name: "Old parser" })).toHaveCount(6);
 

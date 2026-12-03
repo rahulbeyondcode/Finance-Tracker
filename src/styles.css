@@ -74,6 +74,10 @@ h1 { margin: 7px 0 7px; font-size: clamp(29px, 3.3vw, 42px); letter-spacing: -.0
 .button.secondary:not(:disabled):hover { background: #f5f5fb; border-color: #c6cbe0; }
 .button.primary { border-color: var(--violet); background: var(--violet); color: #fff; box-shadow: 0 2px 4px #4932a52b; }
 .button.primary:not(:disabled):hover { background: var(--violet-dark); border-color: var(--violet-dark); }
+.button.danger-outline { border-color: #ead1d6; background: #fff; color: #a1283c; }
+.button.danger-outline:not(:disabled):hover { background: #fdf0f2; }
+.button.danger { background: #a1283c; color: #fff; }
+.button.danger:not(:disabled):hover { background: #8b2132; }
 .button.text { color: var(--violet-dark); background: transparent; }
 .button.text:not(:disabled):hover { background: var(--light-violet); }
 .page-intro .button { flex-shrink: 0; }
@@ -216,6 +220,14 @@ td { border-top: 1px solid #edf0f6; }
 .parser-tag { display: inline-block; max-width: 180px; overflow-wrap: anywhere; padding: 4px 8px; border-radius: 7px; background: var(--light-violet); color: var(--violet-dark); font-size: 11px; font-weight: 650; }
 .json-output { max-height: 430px; margin: 0 20px 16px; padding: 15px; overflow: auto; border-radius: 9px; background: #202338; color: #ecebff; font-size: 12px; line-height: 1.6; }
 .table-footer { padding: 11px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.archive-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.archive-actions .notice { margin: 0; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.confirm-dialog { width: min(440px, calc(100% - 28px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); color: inherit; }
+.confirm-dialog::backdrop { background: #171a2a80; }
+.confirm-dialog h2 { font-size: 17px; }
+.confirm-dialog > p:not(.notice) { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.confirm-actions { justify-content: flex-end; margin-top: 16px; }
 .footer { display: flex; align-items: center; gap: 6px; margin-top: 15px; color: var(--muted); font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link { position: fixed; z-index: 2; top: 8px; left: 8px; transform: translateY(-150%); padding: 9px; border-radius: 5px; background: #fff; }

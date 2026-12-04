@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { runCustomParser, validateCustomStatement } from "./customParser.js";
+import { assertNewPdf } from "./workspace.js";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -27,7 +28,7 @@ function groupLines(items) {
   return lines.map(({ items }) => items.sort((a, b) => a.x - b.x));
 }
 
-export async function readStatement(file, parsers) {
+export async function readStatementMatches(file, parsers, imports) {
   if (!globalThis.crypto?.subtle) {
     throw new Error("Open this app on localhost or over HTTPS to import a PDF.");
   }
@@ -37,6 +38,7 @@ export async function readStatement(file, parsers) {
   const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+  assertNewPdf(imports, fingerprint);
   const task = getDocument({ data: bytes, isEvalSupported: false });
   const pages = [];
 
@@ -63,24 +65,28 @@ export async function readStatement(file, parsers) {
 
   const matches = [];
   const failures = [];
+  let validationError;
+
   for (const parser of parsers) {
+    let result;
     try {
-      const result = await runCustomParser(parser.code, pages);
-      if (result != null) matches.push({ parser, result });
+      result = await runCustomParser(parser.code, pages);
     } catch (error) {
       failures.push(`“${parser.name}”: ${error.message}`);
+      continue;
+    }
+    if (result == null) continue;
+
+    try {
+      const statement = validateCustomStatement(result);
+      matches.push({ parser, statement: { ...statement, fingerprint, sourceFile: file.name } });
+    } catch (error) {
+      validationError ??= error;
     }
   }
-  if (matches.length > 1) {
-    const names = matches.map(({ parser }) => `“${parser.name}”`).join(", ");
-    throw new Error(`More than one parser matched this PDF: ${names}. Edit the matching rules in Parser Library and try again.`);
-  }
-  if (!matches.length) {
-    const detail = failures.length ? ` Some parsers could not run: ${failures.join("; ")}` : "";
-    throw new Error(`No saved parser matched this PDF.${detail}`);
-  }
 
-  const [{ parser, result }] = matches;
-  const statement = validateCustomStatement(result);
-  return { parser, statement: { ...statement, fingerprint, sourceFile: file.name } };
+  if (matches.length) return matches;
+  if (validationError) throw validationError;
+  const detail = failures.length ? ` Some parsers could not run: ${failures.join("; ")}` : "";
+  throw new Error(`No saved parser matched this PDF.${detail}`);
 }

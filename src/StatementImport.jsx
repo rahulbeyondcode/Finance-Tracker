@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
   CircleAlert,
@@ -10,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { TransactionView } from "./Transactions.jsx";
-import { getTaggedTransactions, hasImported, saveImport } from "./workspace.js";
+import { getTaggedTransactions, saveImport } from "./workspace.js";
 import { countLabel } from "./transactionData.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -22,17 +21,21 @@ export default function StatementImport({ workspace, onSave }) {
   const [formError, setFormError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [success, setSuccess] = useState("");
+  const [parserChoice, setParserChoice] = useState(null);
   const [preview, setPreview] = useState(null);
   const fileInput = useRef(null);
   const previewButton = useRef(null);
+  const parserChoiceHeading = useRef(null);
   const previewHeading = useRef(null);
   const successMessage = useRef(null);
   const { parsers, imports } = workspace;
   const locked = Boolean(pending);
 
   useEffect(() => {
-    if (preview) previewHeading.current?.focus();
-  }, [preview]);
+    const heading = preview ? previewHeading.current : parserChoiceHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [parserChoice, preview]);
 
   useEffect(() => {
     if (success) successMessage.current?.focus();
@@ -42,6 +45,7 @@ export default function StatementImport({ workspace, onSave }) {
     setFormError("");
     setSaveError("");
     setSuccess("");
+    setParserChoice(null);
     setPreview(null);
   }
 
@@ -76,6 +80,11 @@ export default function StatementImport({ workspace, onSave }) {
     if (files.length === 1) selectFile(files[0]);
   }
 
+  function previewMatch(match, activeParsers) {
+    setSaveError("");
+    setPreview({ ...match, parsers: activeParsers });
+  }
+
   async function handlePreview(event) {
     event.preventDefault();
     if (locked) return;
@@ -92,12 +101,13 @@ export default function StatementImport({ workspace, onSave }) {
 
     setPending("preview");
     try {
-      const { readStatement } = await import("./pdf.js");
-      const { parser, statement } = await readStatement(file, activeParsers);
-      if (hasImported(imports, parser.id, statement.fingerprint)) {
-        throw new Error("This PDF has already been imported with this parser.");
+      const { readStatementMatches } = await import("./pdf.js");
+      const matches = await readStatementMatches(file, activeParsers, imports);
+      if (matches.length === 1) {
+        previewMatch(matches[0], activeParsers);
+      } else {
+        setParserChoice({ matches, parsers: activeParsers });
       }
-      setPreview({ parser, statement, parsers: activeParsers });
     } catch (error) {
       setFormError(error.message);
     } finally {
@@ -112,11 +122,10 @@ export default function StatementImport({ workspace, onSave }) {
     try {
       const { workspace: updated, parser } = await saveImport(preview);
       onSave(updated);
+      selectFile(null);
       setSuccess(
         `Saved ${countLabel(preview.statement.transactions.length, "transaction")} under ${parser.name}.`,
       );
-      setPreview(null);
-      setFile(null);
     } catch (error) {
       setSaveError(error.message);
     } finally {
@@ -125,143 +134,153 @@ export default function StatementImport({ workspace, onSave }) {
   }
 
   return (
-    <>
-      <div className="import-grid">
-        <section className="card" aria-labelledby="upload-title">
-          <div className="card-heading">
-            <span className="heading-icon violet">
-              <FileUp size={21} />
-            </span>
-            <div>
-              <h2 id="upload-title">Import a statement</h2>
-              <p>Upload a PDF and Ledger will find the matching parser.</p>
-            </div>
+    <div className="import-flow">
+      <section className="card" aria-labelledby="upload-title">
+        <div className="card-heading">
+          <span className="heading-icon violet">
+            <FileUp size={21} />
+          </span>
+          <div>
+            <h2 id="upload-title">Import a statement</h2>
+            <p>Upload a PDF and Ledger will check for matching parsers.</p>
+          </div>
+        </div>
+
+        <form className="import-form" onSubmit={handlePreview}>
+          <input
+            hidden
+            ref={fileInput}
+            type="file"
+            accept=".pdf,application/pdf"
+            onChange={(event) => {
+              selectFile(event.currentTarget.files[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+          <div
+            className={`drop-zone${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              if (!locked) setDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (
+                !(event.relatedTarget instanceof Node) ||
+                !event.currentTarget.contains(event.relatedTarget)
+              ) {
+                setDragging(false);
+              }
+            }}
+            onDrop={handleDrop}
+          >
+            {file ? (
+              <>
+                <span className="file-icon">
+                  <FileText size={22} />
+                </span>
+                <div className="file-details">
+                  <strong>{file.name}</strong>
+                  <span>
+                    PDF ·{" "}
+                    {Math.max(
+                      1,
+                      Math.round(file.size / 1024),
+                    ).toLocaleString()}{" "}
+                    KB
+                  </span>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="Remove PDF"
+                  disabled={locked}
+                  onClick={() => selectFile(null)}
+                >
+                  <X size={17} />
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="file-icon">
+                  <FileUp size={22} />
+                </span>
+                <strong>
+                  <span className="drop-desktop-label">Drop your statement PDF here</span>
+                  <span className="drop-touch-label">Select a statement PDF</span>
+                </strong>
+                <p>PDF files up to 25 MB</p>
+                <button
+                  type="button"
+                  className="button secondary choose-pdf"
+                  disabled={locked}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  Choose PDF
+                </button>
+              </>
+            )}
           </div>
 
-          <form className="import-form" onSubmit={handlePreview}>
-            <input
-              hidden
-              ref={fileInput}
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={(event) => {
-                selectFile(event.currentTarget.files[0]);
-                event.currentTarget.value = "";
-              }}
-            />
-            <div
-              className={`drop-zone${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
-              onDragOver={(event) => {
-                event.preventDefault();
-                if (!locked) setDragging(true);
-              }}
-              onDragLeave={(event) => {
-                if (
-                  !(event.relatedTarget instanceof Node) ||
-                  !event.currentTarget.contains(event.relatedTarget)
-                ) {
-                  setDragging(false);
-                }
-              }}
-              onDrop={handleDrop}
+          {formError && (
+            <p className="notice error" role="alert">
+              <CircleAlert size={18} /> {formError}
+            </p>
+          )}
+          {success && (
+            <p
+              ref={successMessage}
+              tabIndex={-1}
+              className="notice success"
+              role="status"
             >
-              {file ? (
-                <>
-                  <span className="file-icon">
-                    <FileText size={22} />
-                  </span>
-                  <div className="file-details">
-                    <strong>{file.name}</strong>
-                    <span>
-                      PDF ·{" "}
-                      {Math.max(
-                        1,
-                        Math.round(file.size / 1024),
-                      ).toLocaleString()}{" "}
-                      KB
-                    </span>
-                  </div>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    aria-label="Remove PDF"
-                    disabled={locked}
-                    onClick={() => selectFile(null)}
-                  >
-                    <X size={17} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="file-icon">
-                    <FileUp size={22} />
-                  </span>
-                  <strong>Drop your statement PDF here</strong>
-                  <p>PDF files up to 25 MB</p>
-                  <button
-                    type="button"
-                    className="button secondary choose-pdf"
-                    disabled={locked}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    Choose PDF
-                  </button>
-                </>
-              )}
-            </div>
-
-            {formError && (
-              <p className="notice error" role="alert">
-                <CircleAlert size={18} /> {formError}
-              </p>
+              <Check size={18} /> {success}
+            </p>
+          )}
+          <button
+            className="button primary preview-button"
+            type="submit"
+            ref={previewButton}
+            disabled={locked}
+          >
+            {pending === "preview" ? (
+              <>
+                Reading statement… <LoaderCircle className="spin" size={17} />
+              </>
+            ) : (
+              <>
+                Preview transactions <ArrowRight size={17} />
+              </>
             )}
-            {success && (
-              <p
-                ref={successMessage}
-                tabIndex={-1}
-                className="notice success"
-                role="status"
-              >
-                <Check size={18} /> {success}
-              </p>
-            )}
-            <button
-              className="button primary preview-button"
-              type="submit"
-              ref={previewButton}
-              disabled={locked}
-            >
-              {pending === "preview" ? (
-                <>
-                  Reading statement… <LoaderCircle className="spin" size={17} />
-                </>
-              ) : (
-                <>
-                  Preview transactions <ArrowRight size={17} />
-                </>
-              )}
-            </button>
-          </form>
-        </section>
+          </button>
+        </form>
+      </section>
 
-        <aside className="card import-help" aria-labelledby="import-help-title">
+      {parserChoice && (
+        <section className="card" aria-labelledby="parser-choice-title">
           <div className="card-heading">
-            <span className="heading-icon violet">
-              <FileText size={21} />
-            </span>
             <div>
-              <h2 id="import-help-title">How matching works</h2>
-              <p>Your PDF needs one matching parser.</p>
+              <h2 id="parser-choice-title" tabIndex={-1} ref={parserChoiceHeading}>Choose a parser</h2>
+              <p>More than one parser matched this PDF. Choose one to preview its transactions.</p>
             </div>
           </div>
           <div className="card-body">
-            <p>Add or edit parser functions in Parser Library. The matched parser’s name appears in your preview.</p>
-            <a href="#parsers" className="button secondary">
-              Open Parser Library <ArrowRight size={16} />
-            </a>
+            <div className="parser-actions matching-parsers">
+              {parserChoice.matches.map((match) => (
+                <button
+                  key={match.parser.id}
+                  type="button"
+                  className="button secondary"
+                  aria-pressed={preview?.parser.id === match.parser.id}
+                  disabled={locked}
+                  onClick={() => previewMatch(match, parserChoice.parsers)}
+                >
+                  {match.parser.name}
+                </button>
+              ))}
+            </div>
           </div>
-        </aside>
-      </div>
+        </section>
+      )}
 
       {preview && (
         <section className="card preview-card" aria-labelledby="preview-title">
@@ -271,7 +290,7 @@ export default function StatementImport({ workspace, onSave }) {
             </span>
             <div>
               <h2 id="preview-title" tabIndex={-1} ref={previewHeading}>
-                Review import
+                Preview transactions
               </h2>
               <p>
                 {preview.statement.sourceFile} ·{" "}
@@ -313,11 +332,11 @@ export default function StatementImport({ workspace, onSave }) {
               className="button secondary"
               disabled={locked}
               onClick={() => {
-                setPreview(null);
+                selectFile(null);
                 previewButton.current?.focus();
               }}
             >
-              <ArrowLeft size={16} /> Back to import
+              <X size={16} /> Discard import
             </button>
             <button
               type="button"
@@ -335,6 +354,6 @@ export default function StatementImport({ workspace, onSave }) {
           </div>
         </section>
       )}
-    </>
+    </div>
   );
 }

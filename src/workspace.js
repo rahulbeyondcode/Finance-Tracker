@@ -25,8 +25,10 @@ export function normalizeParserName(name) {
   return normalized;
 }
 
-export function hasImported(imports, parserId, fingerprint) {
-  return imports.some((entry) => entry.parserId === parserId && entry.fingerprint === fingerprint);
+export function assertNewPdf(imports, fingerprint) {
+  if (imports.some((entry) => entry.fingerprint === fingerprint)) {
+    throw new Error("This PDF has already been imported.");
+  }
 }
 
 function updateWorkspace(update, failureMessage) {
@@ -79,11 +81,9 @@ export async function saveImport(preview) {
     const { parser } = preview;
 
     const { issues, ...statement } = preview.statement;
+    assertNewPdf(workspace.imports, statement.fingerprint);
     if (issues.length || !statement.transactions.length) {
       throw new Error("Only a complete statement can be saved.");
-    }
-    if (hasImported(workspace.imports, parser.id, statement.fingerprint)) {
-      throw new Error("This PDF has already been imported with this parser.");
     }
 
     const updated = {

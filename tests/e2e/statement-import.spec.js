@@ -45,7 +45,7 @@ function pageLink(page, name) {
 }
 
 function review(page) {
-  return page.getByRole("region", { name: "Review import" });
+  return page.getByRole("region", { name: "Preview transactions" });
 }
 
 function saved(page) {
@@ -127,6 +127,7 @@ test("previews all six exact transactions locally without sample or parser selec
   await expect(page.getByRole("link", { name: "Download sample PDF" })).toHaveCount(0);
   await expect(button(page, "Use sample PDF")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Parser option" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "How matching works" })).toHaveCount(0);
   await addParser(page, "Main bank");
   await pageLink(page, "Statement imports").click();
   await uploadPdf(page, "statement.pdf", sample);
@@ -254,29 +255,30 @@ test("duplicates are rejected by parser name or PDF content, even if the PDF was
   await saveNewParser(page, "Main bank");
   await uploadPdf(page, "renamed.pdf", sample);
   await button(page, "Preview transactions").click();
-  await expect(page.getByRole("alert")).toContainText("already been imported with this parser");
+  await expect(page.getByRole("alert")).toContainText("This PDF has already been imported.");
 
   const form = await addParserForm(page);
   await form.getByLabel("Parser name").fill(" ＭＡＩＮ ＢＡＮＫ ");
   await form.getByLabel("Parser function", { exact: true }).fill(parserCode);
   await button(form, "Save parser").click();
   await expect(page.getByRole("alert")).toContainText("parser name is already in use");
-  await page.goto("/#transactions");
-  await expect(transactionRows(saved(page))).toHaveCount(6);
+  expect((await storedWorkspace(page)).imports).toHaveLength(1);
 });
 
-test("cancels a preview and discards it when the file changes", async ({ page }) => {
+test("discards the import without saving and clears the preview when the file changes", async ({ page }) => {
   await addParser(page, "Main bank");
   await pageLink(page, "Statement imports").click();
   await uploadPdf(page, "statement.pdf", sample);
   await previewStatement(page);
   await expect(review(page).getByRole("heading")).toBeFocused();
-  await button(review(page), "Back to import").click();
+  await button(review(page), "Discard import").click();
   await expect(review(page)).toHaveCount(0);
   await expect(button(page, "Preview transactions")).toBeFocused();
+  await expect(button(page, "Choose PDF")).toBeVisible();
+  expect((await storedWorkspace(page)).imports).toEqual([]);
 
-  await button(page, "Preview transactions").click();
-  await expect(review(page)).toBeVisible();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
   await uploadPdf(page, "changed.pdf", sample);
   await expect(review(page)).toHaveCount(0);
   expect((await storedWorkspace(page)).imports).toEqual([]);
@@ -308,13 +310,18 @@ test("keeps the preview on a storage error and allows a clean retry", async ({ p
   await expect(library(page).getByRole("link", { name: "Main bank 6 transactions" })).toHaveCount(1);
 });
 
-test("simultaneous saves from two tabs create just one import", async ({ page, context }) => {
+test("simultaneous saves with different parsers create just one import of a PDF", async ({ page, context }) => {
   await addParser(page, "Main bank");
+  await addParser(page, "Second parser");
   await pageLink(page, "Statement imports").click();
   const other = await context.newPage();
   await other.goto("/");
   await Promise.all([page, other].map((tab) => uploadPdf(tab, "statement.pdf", sample)));
-  await Promise.all([page, other].map(previewStatement));
+  await Promise.all([[page, "Main bank"], [other, "Second parser"]].map(async ([tab, name]) => {
+    await button(tab, "Preview transactions").click();
+    await button(tab.getByRole("region", { name: "Choose a parser" }), name).click();
+    await expect(review(tab)).toBeVisible();
+  }));
   await Promise.all([
     button(review(page), "Save transactions").click(),
     button(review(other), "Save transactions").click(),
@@ -325,15 +332,15 @@ test("simultaneous saves from two tabs create just one import", async ({ page, c
       [page, other].map((tab) => tab.getByRole("alert").allTextContents()),
     );
     return alerts.flat();
-  }).toEqual([expect.stringContaining("already been imported with this parser")]);
+  }).toEqual([expect.stringContaining("This PDF has already been imported.")]);
   const workspace = await storedWorkspace(page);
-  expect(workspace.parsers).toHaveLength(1);
   expect(workspace.imports).toHaveLength(1);
+  const winner = workspace.parsers.find(({ id }) => id === workspace.imports[0].parserId);
   for (const tab of [page, other]) {
     await tab.goto("/#transactions");
     await expect(transactionRows(saved(tab))).toHaveCount(6);
     await pageLink(tab, "Parser Library").click();
-    await expect(library(tab).getByRole("link", { name: /main bank 6 transactions/i })).toHaveCount(1);
+    await expect(library(tab).getByRole("link", { name: `${winner.name} 6 transactions` })).toHaveCount(1);
   }
 });
 
@@ -618,6 +625,12 @@ test("rejects missing parser functions and invalid transaction rows", async ({ p
   await button(page, "Preview transactions").click();
   await expect(page.getByRole("alert")).toContainText("Parser transaction 1 has an invalid date");
   expect((await storedWorkspace(page)).imports).toEqual([]);
+
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  await previewStatement(page);
+  await expect(page.getByRole("region", { name: "Choose a parser" })).toHaveCount(0);
+  await expect(review(page).getByRole("cell", { name: "Main bank" })).toHaveCount(6);
 });
 
 test("blocks network requests from a custom parser and recovers when it hangs", async ({ page, context }) => {
@@ -690,26 +703,47 @@ test("edits the parser name and code without changing its ID or rewriting past t
   await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Current account.");
 });
 
-test("blocks ambiguous matches until the parser rules are distinct", async ({ page }) => {
+test("lets users choose among matching parsers and previews a single match directly", async ({ page }) => {
   await addParser(page, "Main bank");
-  await addParser(page, "Household bank");
+  await addParser(page, "Household bank", parserCode.replace(
+    "return { date, description, amount",
+    'return { date, description: "Household: " + description, amount',
+  ));
+  await addParser(page, "Other bank", parserCode.replaceAll(primaryIssuer, otherIssuer));
+
   await pageLink(page, "Statement imports").click();
   await uploadPdf(page, "statement.pdf", sample);
   await button(page, "Preview transactions").click();
-  await expect(page.getByRole("alert")).toContainText("More than one parser matched this PDF: “Main bank”, “Household bank”");
+  const choices = page.getByRole("region", { name: "Choose a parser" });
+  await expect(choices.getByRole("heading")).toBeFocused();
+  await expect(choices.getByRole("button")).toHaveText(["Main bank", "Household bank"]);
   await expect(review(page)).toHaveCount(0);
+
+  await button(choices, "Main bank").click();
+  await expect(review(page).getByRole("cell", { name: "Fresh Market", exact: true })).toBeVisible();
+  await button(choices, "Household bank").click();
+  await expect(review(page).getByRole("cell", { name: "Household: Fresh Market" })).toBeVisible();
   expect((await storedWorkspace(page)).imports).toEqual([]);
 
-  await pageLink(page, "Parser Library").click();
-  await button(library(page).getByRole("article", { name: "Household bank" }), "Edit parser").click();
-  const form = page.getByRole("region", { name: "Edit parser" });
-  await form.getByLabel("Parser function", { exact: true }).fill(parserCode.replaceAll(primaryIssuer, otherIssuer));
-  await button(form, "Save parser").click();
-  await expect(library(page).getByText("Saved parser “Household bank”.")).toBeVisible();
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Household bank.");
+  await expect(choices).toHaveCount(0);
+  const { imports, parsers } = await storedWorkspace(page);
+  expect(imports).toHaveLength(1);
+  expect(imports[0].parserId).toBe(parsers.find(({ name }) => name === "Household bank").id);
+  expect(imports[0].transactions[1].description).toBe("Household: Fresh Market");
 
-  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await button(page, "Preview transactions").click();
+  await expect(page.getByRole("alert")).toContainText("This PDF has already been imported.");
+  await expect(choices).toHaveCount(0);
+  await expect(review(page)).toHaveCount(0);
+  expect((await storedWorkspace(page)).imports).toEqual(imports);
+
+  await uploadPdf(page, "other.pdf", sampleWithText(primaryIssuer, otherIssuer));
   await previewStatement(page);
-  await expect(review(page).getByRole("cell", { name: "Main bank" })).toHaveCount(6);
+  await expect(choices).toHaveCount(0);
+  await expect(review(page).getByRole("cell", { name: "Other bank" })).toHaveCount(6);
 });
 
 test("keeps imported rows for a retired built-in parser and lets the user replace its function", async ({ page }) => {

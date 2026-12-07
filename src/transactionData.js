@@ -39,6 +39,34 @@ export function countLabel(count, label) {
   return `${count} ${label}${count === 1 ? "" : "s"}`;
 }
 
+export function getDistinctExpenses(statements, hiddenExpenseKeys) {
+  const counted = new Map();
+  const hidden = new Set(hiddenExpenseKeys);
+  return statements.flatMap(({ accountId, issuer, rows }) => {
+    const occurrences = new Map();
+    return rows.flatMap((row) => {
+      const { date, time, reference, currency, direction, amount, description, balance, parserId } = row;
+      if (direction !== "debit") return [];
+      if (!accountId || (!time && !reference)) {
+        const expenseKey = row.key;
+        return hidden.has(expenseKey) ? [] : [{ ...row, expenseKey }];
+      }
+
+      const accountScope = issuer ? ["issuer", issuer] : ["parser", parserId];
+      const key = JSON.stringify([
+        accountScope, accountId, date, time, reference, currency, direction, amount, description, balance,
+      ]);
+      const occurrence = (occurrences.get(key) ?? 0) + 1;
+      occurrences.set(key, occurrence);
+      // A row in another statement can match only the same occurrence, not every identical row.
+      if (occurrence <= (counted.get(key) ?? 0)) return [];
+      counted.set(key, occurrence);
+      const expenseKey = JSON.stringify([key, occurrence]);
+      return hidden.has(expenseKey) ? [] : [{ ...row, expenseKey }];
+    });
+  });
+}
+
 export function getMerchantName(description) {
   return description.normalize("NFKC").trim().replace(/\s+/g, " ");
 }

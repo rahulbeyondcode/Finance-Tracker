@@ -104,6 +104,16 @@ export async function deleteAllStatements() {
   }, "The statements could not be deleted. Browser storage may be disabled or full.");
 }
 
+export function getWorkspaceStatements({ imports, parsers }) {
+  const byId = new Map(parsers.map((parser) => [parser.id, parser]));
+  return imports.flatMap((entry) => {
+    const parser = byId.get(entry.parserId);
+    if (!parser) return [];
+    const { accountId, issuer } = entry;
+    return [{ accountId, issuer, rows: getTaggedTransactions(entry, parser) }];
+  });
+}
+
 export function getTaggedTransactions(statement, parser) {
   return statement.transactions.map((transaction, index) => ({
     key: `${statement.id ?? "preview"}-${index}`,

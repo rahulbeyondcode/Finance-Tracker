@@ -6,13 +6,14 @@ import {
 import ParserLibrary from "./ParserLibrary.jsx";
 import { Expenses, Merchants } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
+import { getDistinctExpenses } from "./transactionData.js";
 import { TransactionArchive } from "./Transactions.jsx";
-import { EMPTY_WORKSPACE, STORAGE_KEY, getTaggedTransactions, loadWorkspace } from "./workspace.js";
+import { EMPTY_WORKSPACE, STORAGE_KEY, getWorkspaceStatements, loadWorkspace } from "./workspace.js";
 
 const pages = {
   expenses: {
     title: "Expenses",
-    description: "See all debit transactions from your saved statements.",
+    description: "See debit transactions from your saved statements. Exact overlaps are counted once.",
     Icon: ReceiptText,
   },
   merchants: {
@@ -56,14 +57,13 @@ export default function App() {
   const params = new URLSearchParams(query);
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
   const { parsers, imports } = saved.data;
-  const transactions = useMemo(() => {
-    const byId = new Map(parsers.map((parser) => [parser.id, parser]));
-    return imports.flatMap((entry) => {
-      const parser = byId.get(entry.parserId);
-      return parser ? getTaggedTransactions(entry, parser) : [];
-    });
+  const { transactions, expenses } = useMemo(() => {
+    const statements = getWorkspaceStatements({ imports, parsers });
+    return {
+      transactions: statements.flatMap(({ rows }) => rows),
+      expenses: getDistinctExpenses(statements),
+    };
   }, [imports, parsers]);
-  const expenses = useMemo(() => transactions.filter(({ direction }) => direction === "debit"), [transactions]);
 
   useEffect(() => {
     function refreshWorkspace(event) {

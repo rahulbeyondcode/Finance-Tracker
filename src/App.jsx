@@ -23,11 +23,13 @@ const pages = {
   },
   import: {
     title: "Statement imports",
+    shortTitle: "Imports",
     description: "Upload a PDF statement and review the transactions before saving.",
     Icon: FileUp,
   },
   parsers: {
     title: "Parser Library",
+    shortTitle: "Parsers",
     description: "Add, edit, and copy the functions that read your statements.",
     Icon: Layers3,
   },
@@ -110,15 +112,24 @@ export default function App() {
         main.current?.focus();
       }}>Skip to main content</a>
       <aside className="sidebar">
-        <a href="#import" className="brand" aria-label="Ledger home">
-          <span className="brand-mark"><Layers3 size={20} /></span>
-          <span>Ledger <small>FINANCE WORKSPACE</small></span>
-        </a>
+        <div className="sidebar-header">
+          <a href="#import" className="brand" aria-label="Ledger home">
+            <span className="brand-mark"><Layers3 size={20} /></span>
+            <span>Ledger <small>FINANCE WORKSPACE</small></span>
+          </a>
+          <span className="local-badge sidebar-badge"><span /> On this device</span>
+        </div>
         <nav aria-label="Workspace">
           <div className="nav-label">WORKSPACE</div>
-          {Object.entries(pages).map(([id, { title: label, Icon }]) => (
-            <a key={id} href={`#${id}`} aria-current={pageId === id ? "page" : undefined}>
-              <Icon size={18} /> <span>{label}</span>
+          {Object.entries(pages).map(([id, { title: label, shortTitle, Icon }]) => (
+            <a key={id} href={`#${id}`} aria-label={label} aria-current={pageId === id ? "page" : undefined}>
+              <Icon size={18} />
+              {shortTitle ? (
+                <>
+                  <span className="nav-full-title">{label}</span>
+                  <span className="nav-short-title">{shortTitle}</span>
+                </>
+              ) : <span>{label}</span>}
             </a>
           ))}
         </nav>

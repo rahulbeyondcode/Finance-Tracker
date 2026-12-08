@@ -141,12 +141,21 @@ export function TransactionView({ rows, allowDownload = false }) {
   );
 }
 
+export function TableCell({ label, className, children }) {
+  return (
+    <td className={className} role="cell">
+      {label && <span className="table-cell-label" aria-hidden="true">{label}</span>}
+      {children}
+    </td>
+  );
+}
+
 export function TransactionTable({ rows, expenses = false }) {
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label={expenses ? "Expenses table" : "Transaction table"}>
-      <table>
-        <thead>
-          <tr>
+      <table className="responsive-table transaction-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
             <th scope="col">Date</th>
             <th scope="col">Description</th>
             <th scope="col" className="numeric">Amount</th>
@@ -154,18 +163,18 @@ export function TransactionTable({ rows, expenses = false }) {
             <th scope="col">Parser</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((row) => (
-            <tr key={row.key}>
-              <td className="date">{formatTransactionDate(row.date)}</td>
-              <td className="description">{row.description}</td>
-              <td className={`numeric amount ${row.direction}`}>
+            <tr key={row.expenseKey ?? row.key} role="row">
+              <TableCell className="date">{formatTransactionDate(row.date)}{row.time && <span className="transaction-detail">{row.time}</span>}</TableCell>
+              <TableCell className="description">{row.description}{row.reference && <span className="transaction-detail">Ref: {row.reference}</span>}</TableCell>
+              <TableCell className={`numeric amount ${row.direction}`}>
                 {row.direction === "debit" ? "−" : "+"}{formatMoney(row.amount, row.currency)}
-              </td>
-              {expenses ? <td className="source-file">{row.sourceFile}</td> : (
-                  <td className="numeric">{row.balance == null ? "—" : formatMoney(row.balance, row.currency)}</td>
+              </TableCell>
+              {expenses ? <TableCell label="Statement" className="transaction-context">{row.sourceFile}</TableCell> : (
+                  <TableCell label="Balance" className="transaction-context numeric">{row.balance == null ? "—" : formatMoney(row.balance, row.currency)}</TableCell>
               )}
-              <td><span className="parser-tag">{row.parserName}</span></td>
+              <TableCell label="Parser" className="transaction-parser"><span className="parser-tag">{row.parserName}</span></TableCell>
             </tr>
           ))}
         </tbody>

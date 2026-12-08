@@ -14,9 +14,9 @@ const expenseSorts = {
   lowest: { label: "Lowest amount", compare: (a, b) => compareExpenseAmounts(a, b) || newestFirst(a, b) },
 };
 
-function ExpenseSelect({ label, value, onChange, children }) {
+function ExpenseSelect({ label, wideOnSmallPhones = false, value, onChange, children }) {
   return (
-    <label className="field">
+    <label className={wideOnSmallPhones ? "field expense-wide" : "field"}>
       <span className="field-label">{label}</span>
       <span className="select-wrap">
         <select value={value} onChange={(event) => onChange(event.target.value)}>{children}</select>
@@ -83,7 +83,7 @@ export function Expenses({ rows, params, onParamsChange }) {
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Description, parser, or PDF" />
             </span>
           </label>
-          <ExpenseSelect label="Month" value={month} onChange={(value) => changeFilter("month", value)}>
+          <ExpenseSelect label="Month" wideOnSmallPhones value={month} onChange={(value) => changeFilter("month", value)}>
             <option value="">All months</option>
             {month && !months.includes(month) && <option value={month}>Unavailable month</option>}
             {months.map((option) => <option key={option} value={option}>{formatExpenseMonth(option)}</option>)}
@@ -98,7 +98,7 @@ export function Expenses({ rows, params, onParamsChange }) {
             {merchant && !merchantName && <option value={merchant}>{merchant}</option>}
             {merchants.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
           </ExpenseSelect>
-          <ExpenseSelect label="Sort by" value={sort} onChange={(value) => changeFilter("sort", value === "newest" ? "" : value)}>
+          <ExpenseSelect label="Sort by" wideOnSmallPhones value={sort} onChange={(value) => changeFilter("sort", value === "newest" ? "" : value)}>
             {Object.entries(expenseSorts).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
           </ExpenseSelect>
           <button type="button" className="button secondary" onClick={resetFilters} disabled={!canReset}>Reset</button>

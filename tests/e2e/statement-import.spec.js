@@ -372,6 +372,7 @@ test("opens all four pages from the navigation at mobile width and restores dire
   for (const [name, empty] of [
     ["Expenses", "No saved expenses yet"],
     ["Merchants", "No merchants yet"],
+    ["Categories & Tags", "No categories yet."],
     ["Parser Library", "No saved parsers yet"],
     ["Statement imports", "Import a statement"],
   ]) {

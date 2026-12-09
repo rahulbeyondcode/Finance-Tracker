@@ -104,6 +104,65 @@ export async function deleteAllStatements() {
   }, "The statements could not be deleted. Browser storage may be disabled or full.");
 }
 
+export const DEFAULT_TAG_COLOR = "#6043cd";
+export const labelKinds = {
+  categories: { singular: "category", field: "title" },
+  tags: { singular: "tag", field: "name" },
+};
+
+export function buildLabel(kind, draft, labels) {
+  const { singular, field } = labelKinds[kind];
+  const name = (draft[field] ?? "").trim();
+  if (!name) throw new Error(`Enter a ${singular} ${field}.`);
+  const nameKey = name.normalize("NFKC").toLowerCase();
+  if (labels.some((label) => label.id !== draft.id && label[field].normalize("NFKC").toLowerCase() === nameKey)) {
+    throw new Error(`That ${singular} ${field} is already in use.`);
+  }
+  const id = draft.id ?? crypto.randomUUID();
+  if (kind === "tags") {
+    if (!/^#[0-9a-f]{6}$/i.test(draft.color)) throw new Error("Choose a valid tag colour.");
+    return { id, name, color: draft.color };
+  }
+  return { id, title: name };
+}
+
+export async function saveLabel(kind, draft, original) {
+  return updateWorkspace((workspace) => {
+    const labels = workspace[kind] ?? [];
+    if (original && JSON.stringify(labels.find(({ id }) => id === original.id)) !== JSON.stringify(original)) {
+      throw new Error("This entry changed in another tab. Reopen the editor.");
+    }
+    const label = buildLabel(kind, draft, labels);
+    const updated = original ? labels.map((entry) => entry.id === label.id ? label : entry) : [...labels, label];
+    return { workspace: { ...workspace, [kind]: updated } };
+  }, "The entry could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function deleteLabel(kind, labelId) {
+  return updateWorkspace((workspace) => {
+    function removeAssignment(details) {
+      return Object.fromEntries(Object.entries(details ?? {}).map(([key, record]) => {
+        if (kind === "categories" && record.categoryId === labelId) {
+          return [key, { ...record, categoryId: "" }];
+        }
+        if (kind === "tags" && record.tagIds?.includes(labelId)) {
+          return [key, { ...record, tagIds: record.tagIds.filter((id) => id !== labelId) }];
+        }
+        return [key, record];
+      }));
+    }
+    const labels = (workspace[kind] ?? []).filter(({ id }) => id !== labelId);
+    return {
+      workspace: {
+        ...workspace,
+        [kind]: labels,
+        merchantDetails: removeAssignment(workspace.merchantDetails),
+        expenseAssignments: removeAssignment(workspace.expenseAssignments),
+      },
+    };
+  }, "The entry could not be deleted. Browser storage may be disabled or full.");
+}
+
 export function getWorkspaceStatements({ imports, parsers }) {
   const byId = new Map(parsers.map((parser) => [parser.id, parser]));
   return imports.flatMap((entry) => {

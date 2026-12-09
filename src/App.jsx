@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight, CircleAlert, FileUp, HardDrive, Layers3, LockKeyhole,
-  ReceiptText, Store,
+  ReceiptText, Store, Tags,
 } from "lucide-react";
+import Labels from "./Labels.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
 import { Expenses, Merchants } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
@@ -20,6 +21,12 @@ const pages = {
     title: "Merchants",
     description: "See where you spend, grouped by the descriptions in your statements.",
     Icon: Store,
+  },
+  labels: {
+    title: "Categories & Tags",
+    shortTitle: "Categories",
+    description: "Organise merchants with categories and coloured tags.",
+    Icon: Tags,
   },
   import: {
     title: "Statement imports",
@@ -58,7 +65,8 @@ export default function App() {
   const { title, description } = archive ? archivePage : pages[pageId];
   const params = new URLSearchParams(query);
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
-  const { parsers, imports } = saved.data;
+  const { parsers, imports, categories = [], tags = [] } = saved.data;
+  const taxonomy = { categories, tags };
   const { transactions, expenses } = useMemo(() => {
     const statements = getWorkspaceStatements({ imports, parsers });
     return {
@@ -181,6 +189,7 @@ export default function App() {
             <Expenses rows={expenses} params={params} onParamsChange={updateExpenseParams} />
           )}
           {pageId === "merchants" && <Merchants rows={expenses} />}
+          {pageId === "labels" && <Labels taxonomy={taxonomy} onSave={updateSavedWorkspace} />}
           {pageId === "parsers" && (
             <ParserLibrary parsers={parsers} imports={imports} onSave={updateSavedWorkspace} />
           )}

@@ -1,3 +1,5 @@
+import { getDistinctExpenses, getMerchantKey, hasLabels } from "./transactionData.js";
+
 export const STORAGE_KEY = "ledger-statement-workspace-v1";
 
 export const EMPTY_WORKSPACE = { parsers: [], imports: [] };
@@ -10,6 +12,11 @@ export function loadWorkspace() {
     const workspace = JSON.parse(saved);
     if (!Array.isArray(workspace?.parsers) || !Array.isArray(workspace?.imports)) {
       throw new Error("Invalid workspace data");
+    }
+    // Keep the labels older workspaces showed before expenses had their own assignments.
+    if (!workspace.expenseAssignments && workspace.imports.length) {
+      const expenses = getDistinctExpenses(getWorkspaceStatements(workspace));
+      return { ...workspace, expenseAssignments: snapshotDefaults(expenses, workspace.merchantDetails) };
     }
     return workspace;
   } catch {
@@ -88,11 +95,18 @@ export async function saveImport(preview) {
 
     const updated = {
       ...workspace,
+      expenseAssignments: { ...workspace.expenseAssignments },
       imports: [
         { ...statement, id: crypto.randomUUID(), parserId: parser.id, importedAt: new Date().toISOString() },
         ...workspace.imports,
       ],
     };
+    if (Object.values(workspace.merchantDetails ?? {}).some(hasLabels)) {
+      // Overlapping statements can add a new source for an expense already saved.
+      const existingKeys = new Set(getDistinctExpenses(getWorkspaceStatements(workspace)).map(({ expenseKey }) => expenseKey));
+      const newExpenses = getDistinctExpenses(getWorkspaceStatements(updated)).filter(({ expenseKey }) => !existingKeys.has(expenseKey));
+      Object.assign(updated.expenseAssignments, snapshotDefaults(newExpenses, workspace.merchantDetails));
+    }
 
     return { workspace: updated, parser };
   }, "The import could not be saved. Browser storage may be disabled or full.");
@@ -100,8 +114,31 @@ export async function saveImport(preview) {
 
 export async function deleteAllStatements() {
   return updateWorkspace((workspace) => {
-    return { workspace: { ...workspace, imports: [] } };
+    const updated = { ...workspace, imports: [], expenseAssignments: {} };
+    delete updated.hiddenExpenseKeys;
+    return { workspace: updated };
   }, "The statements could not be deleted. Browser storage may be disabled or full.");
+}
+
+export function hideExpense(key) {
+  return hideExpenses([key]);
+}
+
+export async function hideExpenses(keys) {
+  return updateWorkspace((workspace) => {
+    const hidden = new Set([...(workspace.hiddenExpenseKeys ?? []), ...keys]);
+    return { workspace: { ...workspace, hiddenExpenseKeys: [...hidden] } };
+  }, "The selected expenses could not be deleted. Browser storage may be disabled or full.");
+}
+
+export async function deleteMerchant(key) {
+  return updateWorkspace((workspace) => {
+    const details = { ...workspace.merchantDetails };
+    delete details[key];
+    const hidden = new Set(workspace.hiddenMerchantKeys);
+    hidden.add(key);
+    return { workspace: { ...workspace, merchantDetails: details, hiddenMerchantKeys: [...hidden] } };
+  }, "The merchant could not be deleted. Browser storage may be disabled or full.");
 }
 
 export const DEFAULT_TAG_COLOR = "#6043cd";
@@ -161,6 +198,104 @@ export async function deleteLabel(kind, labelId) {
       },
     };
   }, "The entry could not be deleted. Browser storage may be disabled or full.");
+}
+
+function appendLabels(kind, saved, drafts) {
+  const labels = [...saved];
+  for (const draft of drafts) {
+    labels.push(buildLabel(kind, draft, labels));
+  }
+  return labels;
+}
+
+function labelsOf(details) {
+  return { categoryId: details?.categoryId ?? "", tagIds: details?.tagIds ?? [] };
+}
+
+function labelsForSave(workspace, { categoryId, tagIds, newLabels }) {
+  const categories = appendLabels("categories", workspace.categories ?? [], newLabels.categories);
+  const tags = appendLabels("tags", workspace.tags ?? [], newLabels.tags);
+  if ((categoryId && !categories.some(({ id }) => id === categoryId)) ||
+      tagIds.some((tagId) => !tags.some(({ id }) => id === tagId))) {
+    throw new Error("A selected category or tag was deleted. Reopen the editor and choose again.");
+  }
+  return { categories, tags };
+}
+
+function writeExpenseAssignment(assignments, key, assignment) {
+  if (hasLabels(assignment)) assignments[key] = assignment;
+  else delete assignments[key];
+}
+
+function snapshotDefaults(expenses, merchantDetails = {}) {
+  return Object.fromEntries(expenses.flatMap(({ expenseKey, description }) => {
+    const key = getMerchantKey(description);
+    const defaults = Object.hasOwn(merchantDetails, key) ? merchantDetails[key] : null;
+    return hasLabels(defaults) ? [[expenseKey, labelsOf(defaults)]] : [];
+  }));
+}
+
+function merchantProfile(details, defaultTitle) {
+  return { title: details?.title ?? defaultTitle, nickname: details?.nickname ?? "", fields: details?.fields ?? [] };
+}
+
+export async function saveMerchantDetails(initial, { title, nickname, fields, categoryId, tagIds, newLabels }, expense) {
+  return updateWorkspace((workspace) => {
+    const { key, details: original } = initial;
+    const details = workspace.merchantDetails ?? {};
+    const current = Object.hasOwn(details, key) ? details[key] : null;
+
+    const name = title.trim();
+    if (!name) throw new Error("Enter a merchant title.");
+
+    const fieldNames = new Set(["title", "nickname"]);
+    const newReservedNames = new Set(["category", "tags"]);
+    const previousNames = new Set((original?.fields ?? []).map(({ name }) => name.normalize("NFKC").trim().toLowerCase()));
+    const customFields = fields.map(({ name, value }) => {
+      const label = name.trim();
+      if (!label) throw new Error("Enter a name for every custom field.");
+      const fieldKey = label.normalize("NFKC").toLowerCase();
+      if (fieldNames.has(fieldKey) || (newReservedNames.has(fieldKey) && !previousNames.has(fieldKey))) {
+        throw new Error("Use a different name for each field. Title, Nickname, Category and Tags are reserved.");
+      }
+      fieldNames.add(fieldKey);
+      return { name: label, value: value.trim() };
+    });
+
+    const taxonomy = labelsForSave(workspace, { categoryId, tagIds, newLabels });
+    const profile = { title: name, nickname: nickname.trim(), fields: customFields };
+    const originalProfile = merchantProfile(original, initial.title);
+    const updateProfile = !expense || JSON.stringify(profile) !== JSON.stringify(originalProfile);
+    const updated = { ...workspace, ...taxonomy };
+
+    if (expense) {
+      const { expenseKey } = expense;
+      const exists = getDistinctExpenses(getWorkspaceStatements(workspace), workspace.hiddenExpenseKeys)
+        .some((row) => row.expenseKey === expenseKey);
+      if (!exists) throw new Error("This expense is no longer available.");
+
+      const assignments = { ...workspace.expenseAssignments };
+      if (JSON.stringify(labelsOf(assignments[expenseKey])) !== JSON.stringify(labelsOf(expense.assignment))) {
+        throw new Error("This expense changed in another tab. Reopen the editor to see its latest labels.");
+      }
+      writeExpenseAssignment(assignments, expenseKey, { categoryId, tagIds });
+      updated.expenseAssignments = assignments;
+    }
+
+    if (updateProfile) {
+      const currentValue = expense ? merchantProfile(current, initial.title) : current;
+      const originalValue = expense ? originalProfile : original;
+      if (JSON.stringify(currentValue) !== JSON.stringify(originalValue)) {
+        throw new Error("This merchant changed in another tab. Reopen the editor to see the latest details.");
+      }
+      const defaults = expense ? labelsOf(current) : { categoryId, tagIds };
+      updated.merchantDetails = { ...details, [key]: { ...profile, ...defaults } };
+      if (workspace.hiddenMerchantKeys) {
+        updated.hiddenMerchantKeys = workspace.hiddenMerchantKeys.filter((entry) => entry !== key);
+      }
+    }
+    return { workspace: updated };
+  }, "The merchant could not be saved. Browser storage may be disabled or full.");
 }
 
 export function getWorkspaceStatements({ imports, parsers }) {

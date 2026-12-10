@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpRight, ChevronDown, ReceiptText, Search, Store } from "lucide-react";
+import { ChevronDown, ReceiptText, Search } from "lucide-react";
 import { TransactionTable } from "./Transactions.jsx";
 import {
   compareExpenseAmounts, countLabel, formatExpenseMonth, getMerchantGroups, getMerchantKey,
@@ -26,9 +26,10 @@ function ExpenseSelect({ label, wideOnSmallPhones = false, value, onChange, chil
   );
 }
 
-export function Expenses({ rows, params, onParamsChange }) {
+export function Expenses({ rows, merchantDetails, taxonomy, params, onParamsChange, onMerchantSave }) {
   const [search, setSearch] = useState("");
-  const merchants = useMemo(() => getMerchantGroups(rows), [rows]);
+  const merchants = useMemo(() => getMerchantGroups(rows, merchantDetails), [rows, merchantDetails]);
+  const merchantsByKey = useMemo(() => new Map(merchants.map((merchant) => [merchant.key, merchant])), [merchants]);
   const parsers = useMemo(() => new Map(rows.map(({ parserId, parserName }) => [parserId, parserName])), [rows]);
   const months = useMemo(() => [...new Set(rows.map(({ date }) => date.slice(0, 7)))].sort().reverse(), [rows]);
   const query = getMerchantKey(search);
@@ -37,13 +38,16 @@ export function Expenses({ rows, params, onParamsChange }) {
   const month = params.get("month") ?? "";
   const requestedSort = params.get("sort");
   const sort = Object.hasOwn(expenseSorts, requestedSort) ? requestedSort : "newest";
-  const merchantName = merchants.find(({ key }) => key === merchant)?.name;
-  const expenses = rows.filter((row) => (
-    (!merchant || getMerchantKey(row.description) === merchant) &&
-    (!parser || row.parserId === parser) &&
-    (!month || row.date.slice(0, 7) === month) &&
-    (!query || [row.description, row.parserName, row.sourceFile].some((text) => getMerchantKey(text).includes(query)))
-  )).sort(expenseSorts[sort].compare);
+  const merchantName = merchantsByKey.get(merchant)?.name;
+  const expenses = rows.filter((row) => {
+    const key = getMerchantKey(row.description);
+    const group = merchantsByKey.get(key);
+    return (!merchant || key === merchant) &&
+      (!parser || row.parserId === parser) &&
+      (!month || row.date.slice(0, 7) === month) &&
+      (!query || [row.description, group.title, group.name, row.parserName, row.sourceFile]
+        .some((text) => getMerchantKey(text).includes(query)));
+  }).sort(expenseSorts[sort].compare);
   const canReset = Boolean(search || merchant || parser || month || sort !== "newest");
   const noMatches = rows.length > 0 || Boolean(merchant || parser || month);
 
@@ -80,7 +84,7 @@ export function Expenses({ rows, params, onParamsChange }) {
             <span className="field-label">Search expenses</span>
             <span className="search-wrap">
               <Search size={16} />
-              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Description, parser, or PDF" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Merchant, description, parser, or PDF" />
             </span>
           </label>
           <ExpenseSelect label="Month" wideOnSmallPhones value={month} onChange={(value) => changeFilter("month", value)}>
@@ -109,60 +113,13 @@ export function Expenses({ rows, params, onParamsChange }) {
           <a href="#expenses" className="text-link" onClick={() => setSearch("")}>Show all expenses</a>
         </div>
       )}
-      {expenses.length > 0 ? <TransactionTable rows={expenses} expenses /> : (
+      {expenses.length > 0 ? (
+        <TransactionTable rows={expenses} merchantsByKey={merchantsByKey} taxonomy={taxonomy} onMerchantSave={onMerchantSave} />
+      ) : (
         <div className="empty-state transaction-empty">
           <span className="empty-icon"><ReceiptText size={22} /></span>
           <strong>{noMatches ? "No matching expenses" : "No saved expenses yet"}</strong>
           <p>{noMatches ? "Change your search or clear the filters." : "Debit transactions appear here after you save a statement import."}</p>
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function Merchants({ rows }) {
-  const merchants = getMerchantGroups(rows);
-
-  return (
-    <section className="card" aria-labelledby="merchants-title">
-      <div className="card-heading">
-        <span className="heading-icon violet"><Store size={21} /></span>
-        <div>
-          <h2 id="merchants-title">Merchant directory</h2>
-          <p>Matching descriptions are grouped regardless of case or extra spaces.</p>
-        </div>
-        <span className="count-badge" aria-label={countLabel(merchants.length, "merchant")}>{merchants.length}</span>
-      </div>
-      {merchants.length > 0 ? (
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Merchants table">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Merchant / description</th>
-                <th scope="col" className="numeric">Expenses</th>
-                <th scope="col" className="numeric">Total spent</th>
-              </tr>
-            </thead>
-            <tbody>
-              {merchants.map(({ key, name, rows: expenses }) => (
-                <tr key={key}>
-                  <td className="description">
-                    <a href={`#expenses?merchant=${encodeURIComponent(key)}`} className="text-link merchant-link">
-                      {name} <ArrowUpRight size={14} />
-                    </a>
-                  </td>
-                  <td className="numeric">{expenses.length}</td>
-                  <td className="numeric">{getSpendingTotals(expenses).join(" · ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="empty-state transaction-empty">
-          <span className="empty-icon"><Store size={22} /></span>
-          <strong>No merchants yet</strong>
-          <p>Merchant groups appear once you import a statement with debit transactions.</p>
         </div>
       )}
     </section>

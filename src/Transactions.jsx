@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Braces, Check, ChevronDown, CircleAlert, Download, List, ListFilter, LoaderCircle, ReceiptText, Trash2 } from "lucide-react";
-import { countLabel, formatMoney, formatTransactionDate } from "./transactionData.js";
+import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
+import { countLabel, formatMoney, formatTransactionDate, getMerchantKey, hasLabels } from "./transactionData.js";
 import { deleteAllStatements } from "./workspace.js";
 
 function ParserFilter({ parsers, value, onChange }) {
@@ -150,32 +151,87 @@ export function TableCell({ label, className, children }) {
   );
 }
 
-export function TransactionTable({ rows, expenses = false }) {
+function TransactionRow({ row, merchant, taxonomy, band, startsDate, onMerchantSave }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const classes = [startsDate && "date-group-start", merchant && "expense-summary-row"].filter(Boolean).join(" ");
+  const description = merchant?.details ? merchant.name : row.description;
+  const descriptionContent = (
+    <>
+      {merchant ? (
+        <MerchantDetailsToggle name={description} expanded={expanded} detailsId={detailsId}
+          hasExtraDetails={merchant.hasProfileDetails || hasLabels(row.assignment)} />
+      ) : description}
+      {row.reference && <span className="transaction-detail">Ref: {row.reference}</span>}
+    </>
+  );
+
+  return (
+    <tr role="row" data-date-band={band} data-expanded={expanded || undefined} className={classes || undefined}
+      onClick={merchant ? () => setExpanded(!expanded) : undefined}>
+      <TableCell className="date">
+        <time dateTime={row.date}>{formatTransactionDate(row.date)}</time>
+        {row.time && <span className="transaction-detail">{row.time}</span>}
+      </TableCell>
+      <TableCell className={merchant ? "description merchant-cell" : "description"}>
+        {merchant ? <div className="merchant-summary">{descriptionContent}</div> : descriptionContent}
+        {expanded && (
+          <MerchantDetails id={detailsId} merchant={merchant} source={row} taxonomy={taxonomy} />
+        )}
+      </TableCell>
+      <TableCell className={`numeric amount ${row.direction}`}>
+        {row.direction === "debit" ? "−" : "+"}{formatMoney(row.amount, row.currency)}
+      </TableCell>
+      {merchant ? (
+        <TableCell className="merchant-row-actions">
+          <MerchantRowActions merchant={merchant} taxonomy={taxonomy} onSave={onMerchantSave} expense={row} />
+        </TableCell>
+      ) : (
+        <>
+          <TableCell label="Balance" className="transaction-context numeric">
+            {row.balance == null ? "—" : formatMoney(row.balance, row.currency)}
+          </TableCell>
+          <TableCell label="Parser" className="transaction-parser"><span className="parser-tag">{row.parserName}</span></TableCell>
+        </>
+      )}
+    </tr>
+  );
+}
+
+export function TransactionTable({ rows, merchantsByKey, taxonomy, onMerchantSave }) {
+  const expenses = Boolean(merchantsByKey);
+  const dateBands = new Map();
+  for (const { date } of rows) {
+    if (!dateBands.has(date)) dateBands.set(date, dateBands.size % 2);
+  }
+
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label={expenses ? "Expenses table" : "Transaction table"}>
-      <table className="responsive-table transaction-table" role="table">
+      <table className={`responsive-table transaction-table${expenses ? " expandable-table expense-table" : ""}`} role="table">
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col">Date</th>
-            <th scope="col">Description</th>
-            <th scope="col" className="numeric">Amount</th>
-            {expenses ? <th scope="col">Statement</th> : <th scope="col" className="numeric">Balance</th>}
-            <th scope="col">Parser</th>
+            <th role="columnheader" scope="col">Date</th>
+            <th role="columnheader" scope="col">{expenses ? "Merchant / description" : "Description"}</th>
+            <th role="columnheader" scope="col" className="numeric amount-heading">Amount</th>
+            {expenses ? <th role="columnheader" scope="col" className="actions-heading">Actions</th> : (
+              <>
+                <th role="columnheader" scope="col" className="numeric">Balance</th>
+                <th role="columnheader" scope="col">Parser</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {rows.map((row) => (
-            <tr key={row.expenseKey ?? row.key} role="row">
-              <TableCell className="date">{formatTransactionDate(row.date)}{row.time && <span className="transaction-detail">{row.time}</span>}</TableCell>
-              <TableCell className="description">{row.description}{row.reference && <span className="transaction-detail">Ref: {row.reference}</span>}</TableCell>
-              <TableCell className={`numeric amount ${row.direction}`}>
-                {row.direction === "debit" ? "−" : "+"}{formatMoney(row.amount, row.currency)}
-              </TableCell>
-              {expenses ? <TableCell label="Statement" className="transaction-context">{row.sourceFile}</TableCell> : (
-                  <TableCell label="Balance" className="transaction-context numeric">{row.balance == null ? "—" : formatMoney(row.balance, row.currency)}</TableCell>
-              )}
-              <TableCell label="Parser" className="transaction-parser"><span className="parser-tag">{row.parserName}</span></TableCell>
-            </tr>
+          {rows.map((row, index) => (
+            <TransactionRow
+              key={row.expenseKey ?? row.key}
+              row={row}
+              band={dateBands.get(row.date)}
+              startsDate={index > 0 && row.date !== rows[index - 1].date}
+              merchant={merchantsByKey?.get(getMerchantKey(row.description))}
+              taxonomy={taxonomy}
+              onMerchantSave={onMerchantSave}
+            />
           ))}
         </tbody>
       </table>

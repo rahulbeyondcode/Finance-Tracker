@@ -5,7 +5,8 @@ import {
 } from "lucide-react";
 import Labels from "./Labels.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
-import { Expenses, Merchants } from "./Spending.jsx";
+import Merchants from "./Merchants.jsx";
+import { Expenses } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
 import { getDistinctExpenses } from "./transactionData.js";
 import { TransactionArchive } from "./Transactions.jsx";
@@ -65,15 +66,16 @@ export default function App() {
   const { title, description } = archive ? archivePage : pages[pageId];
   const params = new URLSearchParams(query);
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
-  const { parsers, imports, categories = [], tags = [] } = saved.data;
+  const { parsers, imports, merchantDetails, hiddenExpenseKeys, hiddenMerchantKeys, expenseAssignments, categories = [], tags = [] } = saved.data;
   const taxonomy = { categories, tags };
   const { transactions, expenses } = useMemo(() => {
     const statements = getWorkspaceStatements({ imports, parsers });
     return {
       transactions: statements.flatMap(({ rows }) => rows),
-      expenses: getDistinctExpenses(statements),
+      expenses: getDistinctExpenses(statements, hiddenExpenseKeys)
+        .map((row) => ({ ...row, assignment: expenseAssignments?.[row.expenseKey] })),
     };
-  }, [imports, parsers]);
+  }, [imports, parsers, hiddenExpenseKeys, expenseAssignments]);
 
   useEffect(() => {
     function refreshWorkspace(event) {
@@ -186,9 +188,13 @@ export default function App() {
             />
           )}
           {pageId === "expenses" && (
-            <Expenses rows={expenses} params={params} onParamsChange={updateExpenseParams} />
+            <Expenses rows={expenses} merchantDetails={merchantDetails} taxonomy={taxonomy} params={params}
+              onParamsChange={updateExpenseParams} onMerchantSave={updateSavedWorkspace} />
           )}
-          {pageId === "merchants" && <Merchants rows={expenses} />}
+          {pageId === "merchants" && (
+            <Merchants rows={expenses} merchantDetails={merchantDetails} hiddenMerchantKeys={hiddenMerchantKeys}
+              taxonomy={taxonomy} onSave={updateSavedWorkspace} />
+          )}
           {pageId === "labels" && <Labels taxonomy={taxonomy} onSave={updateSavedWorkspace} />}
           {pageId === "parsers" && (
             <ParserLibrary parsers={parsers} imports={imports} onSave={updateSavedWorkspace} />

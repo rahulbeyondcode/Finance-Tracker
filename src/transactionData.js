@@ -75,12 +75,23 @@ export function getMerchantKey(description) {
   return getMerchantName(description).toLowerCase();
 }
 
-export function getMerchantGroups(expenses) {
+export function hasLabels(details) {
+  return Boolean(details?.categoryId || details?.tagIds?.length);
+}
+
+export function getMerchantGroups(expenses, merchantDetails = {}) {
   const groups = new Map();
   for (const row of expenses) {
     const key = getMerchantKey(row.description);
     if (!groups.has(key)) {
-      groups.set(key, { key, name: getMerchantName(row.description), rows: [] });
+      const details = Object.hasOwn(merchantDetails, key) ? merchantDetails[key] : null;
+      const originalTitle = getMerchantName(row.description);
+      const title = details?.title ?? originalTitle;
+      const hasProfileDetails = Boolean(title !== originalTitle || details?.nickname || details?.fields?.length);
+      groups.set(key, {
+        key, title, name: details?.nickname || title, details, hasProfileDetails,
+        hasExtraDetails: hasProfileDetails || hasLabels(details), rows: [],
+      });
     }
     groups.get(key).rows.push(row);
   }

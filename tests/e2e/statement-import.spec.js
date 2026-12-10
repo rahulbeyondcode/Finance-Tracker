@@ -389,7 +389,7 @@ test("opens all four pages from the navigation at mobile width and restores dire
   await expect(button(page, "Choose PDF")).toHaveCount(0);
 });
 
-test("lists all saved debits as expenses and leaves credits in the import archive", async ({ page }) => {
+test("lists all saved debits as expenses and leaves credits in the transaction archive", async ({ page }) => {
   await saveNewParser(page, "Main bank");
   await saveNewParser(page, "Household bank", otherIssuer);
   await pageLink(page, "Expenses").click();
@@ -399,9 +399,67 @@ test("lists all saved debits as expenses and leaves credits in the import archiv
   await expect(expenses.getByText("₹9,138.00", { exact: true })).toBeVisible();
   await expect(expenses.getByRole("cell", { name: "Salary credit" })).toHaveCount(0);
   await expect(expenses.getByRole("cell", { name: "Online purchase refund" })).toHaveCount(0);
-  await expect(expenses.getByRole("cell", { name: "Main bank" })).toHaveCount(4);
-  await expect(expenses.getByRole("cell", { name: "Household bank" })).toHaveCount(4);
+  await expect(expenses.getByRole("columnheader", { name: "Statement", exact: true })).toHaveCount(0);
+  await expect(expenses.getByRole("columnheader", { name: "Parser", exact: true })).toHaveCount(0);
   await expect(transactionRows(expenses).first()).toContainText("Electricity bill");
+
+  const rows = transactionRows(expenses);
+  const bands = await rows.evaluateAll((items) => items.map((row) => getComputedStyle(row).backgroundColor));
+  const [firstBand, , secondBand] = bands;
+  expect(firstBand).not.toBe(secondBand);
+  expect(bands).toEqual([firstBand, firstBand, secondBand, secondBand, firstBand, firstBand, secondBand, secondBand]);
+  const stripedRow = rows.nth(2);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 750 });
+    const collapsedHeight = (await stripedRow.boundingBox()).height;
+    await stripedRow.getByRole("button", { name: /^Show details for/ }).click();
+    const details = stripedRow.getByRole("region", { name: /^Details for/ });
+    await expect(details).toBeVisible();
+    await expect(details.locator("dd")).toContainText(["statement.pdf", /Main bank|Household bank/]);
+    await expect(details.locator("hr")).toBeVisible();
+    await expect(details.locator("dl").first()).toHaveCSS("display", "grid");
+    const source = details.locator(".merchant-source-values");
+    const sourceBox = await source.boundingBox();
+    const statementLabel = await source.getByText("Statement:", { exact: true }).boundingBox();
+    const statementValue = await source.locator("dd").first().boundingBox();
+    const parserLabel = await source.getByText("Parser:", { exact: true }).boundingBox();
+    expect(statementLabel.x).toBeCloseTo(sourceBox.x, 0);
+    expect(statementValue.x).toBeGreaterThan(statementLabel.x + statementLabel.width);
+    expect(statementValue.y).toBeLessThan(statementLabel.y + statementLabel.height);
+    if (width === 1280) {
+      expect(parserLabel.y).toBe(statementLabel.y);
+      expect(parserLabel.x - statementValue.x - statementValue.width).toBeCloseTo(40, 0);
+    } else {
+      expect(parserLabel.y).toBeGreaterThan(statementValue.y + statementValue.height);
+      expect(parserLabel.x).toBe(statementLabel.x);
+    }
+    const edit = await button(stripedRow, "Edit expense").boundingBox();
+    const remove = await button(stripedRow, "Delete expense").boundingBox();
+    const amount = await stripedRow.locator(".amount").evaluate((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().toJSON();
+    });
+    expect(edit.y).toBe(remove.y);
+    expect(Math.abs(edit.y + edit.height / 2 - amount.y - amount.height / 2)).toBeLessThan(2);
+    expect(edit.x - amount.right).toBeGreaterThanOrEqual(44);
+    await expect(rows).toHaveCount(8);
+    await expect(stripedRow).toHaveCSS("background-color", secondBand);
+    await expect(details).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(details).toHaveCSS("border-radius", "10px");
+    const expandedRow = await stripedRow.boundingBox();
+    const panel = await details.boundingBox();
+    expect(expandedRow.height).toBeGreaterThan(collapsedHeight);
+    expect(panel.width).toBeGreaterThan(expandedRow.width - 56);
+    const startInset = panel.x - expandedRow.x;
+    const endInset = expandedRow.x + expandedRow.width - panel.x - panel.width;
+    expect(startInset).toBeGreaterThan(endInset);
+    await stripedRow.getByRole("button", { name: /^Hide details for/ }).click();
+    await expect(details).toHaveCount(0);
+  }
+  await expect(rows.nth(1)).toHaveCSS("background-color", firstBand);
+  await expect(rows.nth(2)).toHaveCSS("background-color", secondBand);
+  await expect(rows.nth(2)).toHaveCSS("margin-top", "14px");
 
   await page.goto("/#transactions");
   await expect(transactionRows(saved(page))).toHaveCount(12);
@@ -495,7 +553,7 @@ test("groups merchant descriptions, sums spending, and opens the linked expenses
   await uploadPdf(page, "next.pdf", sampleWithText("Fresh Market", "FRESH MARKET"));
   await button(page, "Preview transactions").click();
   await button(review(page), "Save transactions").click();
-  await expect(page.getByRole("status")).toContainText("Saved 6 transactions");
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
   await pageLink(page, "Merchants").click();
 
   const directory = page.getByRole("region", { name: "Merchant directory" });
@@ -503,7 +561,11 @@ test("groups merchant descriptions, sums spending, and opens the linked expenses
   const market = directory.getByRole("row", { name: /fresh market/i });
   await expect(market.getByRole("cell", { name: "2", exact: true })).toBeVisible();
   await expect(market.getByRole("cell", { name: "₹2,500.00" })).toBeVisible();
-  await market.getByRole("link").click();
+  await market.getByRole("cell", { name: "2", exact: true }).click();
+  const details = market.getByRole("region", { name: "Details for Fresh Market" });
+  await expect(details).toBeVisible();
+  await expect(transactionRows(directory)).toHaveCount(4);
+  await details.getByRole("link", { name: "View expenses" }).click();
   await expect(page).toHaveURL(/#expenses\?merchant=fresh%20market$/);
   const expenses = page.getByRole("region", { name: /expenses at fresh market/i });
   await expect(transactionRows(expenses)).toHaveCount(2);
@@ -604,7 +666,9 @@ test("saves a supplied function without a PDF and runs it after a reload", async
   await page.getByRole("group", { name: "Expense filters" })
     .getByRole("combobox", { name: "Parser", exact: true }).selectOption({ label: "My PDF parser" });
   await expect(transactionRows(expenses)).toHaveCount(1);
-  await expect(expenses.getByRole("cell", { name: "My PDF parser" })).toBeVisible();
+  await button(expenses, "Show details for Custom: Fresh Market").click();
+  await expect(expenses.getByRole("region", { name: "Details for Custom: Fresh Market" })
+    .getByText("My PDF parser", { exact: true })).toBeVisible();
 });
 
 test("rejects missing parser functions and invalid transaction rows", async ({ page }) => {

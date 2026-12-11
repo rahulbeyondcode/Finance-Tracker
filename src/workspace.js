@@ -227,6 +227,27 @@ function writeExpenseAssignment(assignments, key, assignment) {
   else delete assignments[key];
 }
 
+export async function saveExpenseLabels(keys, kind, selection) {
+  return updateWorkspace((workspace) => {
+    const available = new Set(getDistinctExpenses(getWorkspaceStatements(workspace), workspace.hiddenExpenseKeys)
+      .map(({ expenseKey }) => expenseKey));
+    if (keys.some((key) => !available.has(key))) {
+      throw new Error("Some selected expenses are no longer available. Select the expenses again.");
+    }
+
+    const taxonomy = selection ? labelsForSave(workspace, selection) : {};
+    const assignments = { ...workspace.expenseAssignments };
+    for (const key of keys) {
+      const previous = labelsOf(assignments[key]);
+      const assignment = kind === "categories"
+        ? { ...previous, categoryId: selection?.categoryId ?? "" }
+        : { ...previous, tagIds: selection ? [...new Set([...previous.tagIds, ...selection.tagIds])] : [] };
+      writeExpenseAssignment(assignments, key, assignment);
+    }
+    return { workspace: { ...workspace, ...taxonomy, expenseAssignments: assignments } };
+  }, "The selected expenses could not be updated. Browser storage may be disabled or full.");
+}
+
 function snapshotDefaults(expenses, merchantDetails = {}) {
   return Object.fromEntries(expenses.flatMap(({ expenseKey, description }) => {
     const key = getMerchantKey(description);

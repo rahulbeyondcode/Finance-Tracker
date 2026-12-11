@@ -37,7 +37,9 @@ export function TagPill({ tag, onRemove, disabled }) {
   );
 }
 
-function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, disabled }) {
+const unassignCategoryOption = { id: "", title: "Unassign category" };
+
+function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, disabled, openOnFocus, allowUnassign }) {
   const id = useId();
   const input = useRef(null);
   const control = useRef(null);
@@ -49,13 +51,14 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
   const [error, setError] = useState("");
   const { singular, field } = labelKinds[kind];
   const multiple = kind === "tags";
-  const selectedCategory = multiple ? null : labels.find(({ id }) => id === selectedIds[0]);
+  const choices = allowUnassign ? [unassignCategoryOption, ...labels] : labels;
+  const selectedCategory = multiple ? null : choices.find(({ id }) => id === selectedIds[0]);
   const selectedTags = multiple ? labels.filter(({ id }) => selectedIds.includes(id)) : [];
   const text = query?.trim() ?? "";
   const term = getMerchantKey(text);
-  const matches = labels.filter((label) => getMerchantKey(label[field]).includes(term));
+  const matches = choices.filter((label) => getMerchantKey(label[field]).includes(term));
   const options = multiple ? matches.filter(({ id }) => !selectedIds.includes(id)) : matches;
-  const canAdd = Boolean(term) && matches.length === 0;
+  const canAdd = Boolean(term) && !matches.some((label) => label !== unassignCategoryOption);
   const listOpen = open && options.length > 0;
 
   useLayoutEffect(() => {
@@ -63,6 +66,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
     const anchor = control.current;
     const overlay = popup.current;
     const viewport = window.visualViewport;
+    const opensDownward = Boolean(anchor.closest(".bulk-label-dialog"));
     const gap = 6;
     const edgeInset = 8;
     const maxHeight = 180;
@@ -80,7 +84,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
       overlay.style.left = `${bounds.left}px`;
       overlay.style.width = `${bounds.width}px`;
       const wanted = Math.min(maxHeight, overlay.scrollHeight + 2);
-      const placeAbove = wanted > below && (above >= wanted || above > below);
+      const placeAbove = !opensDownward && wanted > below && (above >= wanted || above > below);
       overlay.style.maxHeight = `${Math.min(maxHeight, placeAbove ? above : below)}px`;
       overlay.style.top = `${placeAbove ? bounds.top - gap - overlay.offsetHeight : bounds.bottom + gap}px`;
     }
@@ -170,7 +174,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
             value={query ?? (open ? "" : selectedCategory?.title ?? "")}
             placeholder={multiple ? "Search tags" : selectedCategory?.title ?? "Search categories"}
             disabled={disabled}
-            onFocus={() => setOpen(true)}
+            onFocus={openOnFocus ? () => setOpen(true) : undefined}
             onClick={() => setOpen(true)}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -180,7 +184,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
             }}
             onKeyDown={handleKeyDown} />
         </div>
-        {selectedCategory && (
+        {selectedCategory && !allowUnassign && (
           <button type="button" className="label-clear" aria-label="Clear category" disabled={disabled}
             onClick={() => select("")}><X size={16} /></button>
         )}
@@ -218,7 +222,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
   );
 }
 
-export function MerchantLabels({ taxonomy, selection, onChange, disabled, kind }) {
+export function MerchantLabels({ taxonomy, selection, onChange, disabled, kind, openOnFocus = true, allowUnassignCategory = false }) {
   const { categoryId, tagIds, newLabels } = selection;
   const categories = [...taxonomy.categories, ...newLabels.categories];
   const tags = [...taxonomy.tags, ...newLabels.tags];
@@ -234,11 +238,13 @@ export function MerchantLabels({ taxonomy, selection, onChange, disabled, kind }
     <div className="merchant-labels">
       {kind !== "tags" && (
         <LabelPicker kind="categories" labels={categories} selectedIds={[categoryId]} disabled={disabled}
+          openOnFocus={openOnFocus} allowUnassign={allowUnassignCategory}
           onSelect={(categoryId) => onChange({ ...selection, categoryId })}
           onAdd={(text) => addLabel("categories", text)} />
       )}
       {kind !== "categories" && (
         <LabelPicker kind="tags" labels={tags} selectedIds={tagIds} disabled={disabled}
+          openOnFocus={openOnFocus}
           onSelect={(id) => onChange({ ...selection, tagIds: [...tagIds, id] })}
           onRemove={(id) => onChange({ ...selection, tagIds: tagIds.filter((tagId) => tagId !== id) })}
           onAdd={(text) => addLabel("tags", text)} />

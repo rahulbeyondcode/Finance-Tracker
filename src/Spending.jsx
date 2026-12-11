@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ReceiptText, Search } from "lucide-react";
-import { TransactionTable } from "./Transactions.jsx";
+import SelectableExpenses from "./ExpenseBulkActions.jsx";
 import {
   compareExpenseAmounts, countLabel, formatExpenseMonth, getMerchantGroups, getMerchantKey,
   getSpendingTotals,
@@ -113,15 +113,15 @@ export function Expenses({ rows, merchantDetails, taxonomy, params, onParamsChan
           <a href="#expenses" className="text-link" onClick={() => setSearch("")}>Show all expenses</a>
         </div>
       )}
-      {expenses.length > 0 ? (
-        <TransactionTable rows={expenses} merchantsByKey={merchantsByKey} taxonomy={taxonomy} onMerchantSave={onMerchantSave} />
-      ) : (
-        <div className="empty-state transaction-empty">
-          <span className="empty-icon"><ReceiptText size={22} /></span>
-          <strong>{noMatches ? "No matching expenses" : "No saved expenses yet"}</strong>
-          <p>{noMatches ? "Change your search or clear the filters." : "Debit transactions appear here after you save a statement import."}</p>
-        </div>
-      )}
+      <SelectableExpenses key={JSON.stringify([query, merchant, parser, month])}
+        rows={expenses} merchantsByKey={merchantsByKey} taxonomy={taxonomy} onSave={onMerchantSave}
+        empty={(
+          <div className="empty-state transaction-empty">
+            <span className="empty-icon"><ReceiptText size={22} /></span>
+            <strong>{noMatches ? "No matching expenses" : "No saved expenses yet"}</strong>
+            <p>{noMatches ? "Change your search or clear the filters." : "Debit transactions appear here after you save a statement import."}</p>
+          </div>
+        )} />
     </section>
   );
 }

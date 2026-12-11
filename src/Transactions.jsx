@@ -151,7 +151,7 @@ export function TableCell({ label, className, children }) {
   );
 }
 
-function TransactionRow({ row, merchant, taxonomy, band, startsDate, onMerchantSave }) {
+function TransactionRow({ row, merchant, taxonomy, band, startsDate, onMerchantSave, selected, onToggleExpense }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const classes = [startsDate && "date-group-start", merchant && "expense-summary-row"].filter(Boolean).join(" ");
@@ -169,6 +169,14 @@ function TransactionRow({ row, merchant, taxonomy, band, startsDate, onMerchantS
   return (
     <tr role="row" data-date-band={band} data-expanded={expanded || undefined} className={classes || undefined}
       onClick={merchant ? () => setExpanded(!expanded) : undefined}>
+      {merchant && onToggleExpense && (
+        <td className="expense-selection" role="cell" aria-label="Selection">
+          <label className="expense-checkbox" onClick={(event) => event.stopPropagation()}>
+            <input type="checkbox" aria-label={`Select expense for ${description} on ${formatTransactionDate(row.date)}`}
+              checked={selected} onChange={() => onToggleExpense(row.expenseKey)} />
+          </label>
+        </td>
+      )}
       <TableCell className="date">
         <time dateTime={row.date}>{formatTransactionDate(row.date)}</time>
         {row.time && <span className="transaction-detail">{row.time}</span>}
@@ -198,7 +206,7 @@ function TransactionRow({ row, merchant, taxonomy, band, startsDate, onMerchantS
   );
 }
 
-export function TransactionTable({ rows, merchantsByKey, taxonomy, onMerchantSave }) {
+export function TransactionTable({ rows, merchantsByKey, taxonomy, onMerchantSave, selectedExpenseKeys, onToggleExpense }) {
   const expenses = Boolean(merchantsByKey);
   const dateBands = new Map();
   for (const { date } of rows) {
@@ -210,6 +218,7 @@ export function TransactionTable({ rows, merchantsByKey, taxonomy, onMerchantSav
       <table className={`responsive-table transaction-table${expenses ? " expandable-table expense-table" : ""}`} role="table">
         <thead role="rowgroup">
           <tr role="row">
+            {expenses && onToggleExpense && <th role="columnheader" scope="col" aria-label="Selection" />}
             <th role="columnheader" scope="col">Date</th>
             <th role="columnheader" scope="col">{expenses ? "Merchant / description" : "Description"}</th>
             <th role="columnheader" scope="col" className="numeric amount-heading">Amount</th>
@@ -231,6 +240,8 @@ export function TransactionTable({ rows, merchantsByKey, taxonomy, onMerchantSav
               merchant={merchantsByKey?.get(getMerchantKey(row.description))}
               taxonomy={taxonomy}
               onMerchantSave={onMerchantSave}
+              selected={selectedExpenseKeys?.has(row.expenseKey)}
+              onToggleExpense={onToggleExpense}
             />
           ))}
         </tbody>

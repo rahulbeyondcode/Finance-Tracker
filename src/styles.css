@@ -192,6 +192,12 @@ h1 { margin: 7px 0 7px; font-size: clamp(29px, 3.3vw, 42px); letter-spacing: -.0
 .search-wrap svg { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .search-wrap input { padding-left: 33px; }
 .filter-note { padding: 10px 20px; font-size: 13px; }
+.expense-bulk-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 9px 20px; border-bottom: 1px solid var(--line); }
+.expense-checkbox { display: inline-grid; place-items: center; width: 32px; min-height: 32px; cursor: pointer; }
+.expense-checkbox input { accent-color: var(--violet); width: 17px; height: 17px; margin: 0; cursor: pointer; }
+.expense-selection-count { color: var(--muted); font-size: 12px; line-height: 36px; }
+.expense-bulk-buttons { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.expense-bulk-notice { margin: 10px 20px; }
 .text-link { color: var(--violet-dark); font-weight: 650; }
 .text-link:hover { text-decoration: underline; }
 .merchant-summary-row, .expense-summary-row { cursor: pointer; }
@@ -285,6 +291,12 @@ td { border-top: 1px solid #edf0f6; }
 .archive-actions .notice { margin: 0; }
 .confirm-dialog, .merchant-dialog { width: min(440px, calc(100% - 28px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); color: inherit; }
 .merchant-dialog { width: min(560px, calc(100% - 28px)); height: min(640px, calc(100dvh - 28px)); padding: 0; overflow: hidden; }
+.bulk-label-dialog {
+  inset-block: 14px clamp(14px, 20dvh, 140px);
+  width: min(460px, calc(100% - 28px));
+  height: fit-content;
+  max-height: calc(100dvh - 28px);
+}
 .merchant-dialog[open] { display: flex; flex-direction: column; }
 .merchant-dialog > h2 { padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .merchant-modal-form { display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
@@ -293,6 +305,17 @@ td { border-top: 1px solid #edf0f6; }
 .merchant-modal-footer .notice, .label-picker .notice { margin: 0; }
 .add-merchant-field { width: 100%; }
 .merchant-modal-footer .confirm-actions { margin: 0; }
+.bulk-label-dialog > h2 { padding: 12px 16px; }
+.bulk-label-dialog .merchant-modal-body { gap: 8px; padding: 12px 16px; }
+.bulk-label-dialog .merchant-modal-footer { padding: 10px 16px; }
+.bulk-label-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bulk-label-actions .confirm-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.bulk-label-actions .button { padding-inline: 10px; }
 .confirm-dialog::backdrop, .merchant-dialog::backdrop { background: #171a2a80; }
 .confirm-dialog h2, .merchant-dialog h2 { font-size: 17px; }
 .confirm-dialog > p:not(.notice) { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.55; }
@@ -310,12 +333,13 @@ td { border-top: 1px solid #edf0f6; }
     grid-template-columns: subgrid;
   }
   .merchant-table { grid-template-columns: minmax(0, 3fr) max-content minmax(max-content, 1fr) max-content; }
-  .expense-table { grid-template-columns: max-content minmax(0, 1fr) minmax(max-content, 0.35fr) max-content; }
+  .expense-table { grid-template-columns: max-content max-content minmax(0, 1fr) minmax(max-content, 0.35fr) max-content; }
   .expandable-table tr > :is(th, td), .expandable-table .merchant-summary { grid-row: 1; }
   .expandable-table tbody tr > td, .expandable-table .merchant-summary { align-content: center; }
   .expandable-table .merchant-summary { min-width: 0; padding: 11px 15px; border-top: 1px solid #edf0f6; }
   .merchant-table .merchant-summary { grid-column: 1; padding-left: 20px; }
-  .expense-table .merchant-summary { grid-column: 2; }
+  .expense-table .merchant-summary { grid-column: 3; }
+  .expense-table .expense-selection { padding-inline-end: 0; }
   .expense-table .date-group-start .merchant-summary { border-top-color: #dce0eb; }
   .expandable-table :is(.merchant-row-actions, .actions-heading) { padding-inline: 28px; }
   .expandable-table .actions-heading { text-align: center; }
@@ -369,13 +393,14 @@ td { border-top: 1px solid #edf0f6; }
   .transaction-table .parser-tag { max-width: 100%; text-align: start; }
   .expense-table .expense-summary-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "date date date" "description description description" "amount amount actions";
+    grid-template-areas: "select date date" "description description description" "amount amount actions";
     row-gap: 10px;
   }
+  .expense-table .expense-selection { grid-area: select; }
   .expense-table .expense-summary-row .amount { align-self: center; text-align: start; }
   .expense-table .merchant-summary { grid-area: description; }
   .expense-table .expense-summary-row[data-expanded] {
-    grid-template-areas: "date date date" "description description description" "amount amount actions" "details details details";
+    grid-template-areas: "select date date" "description description description" "amount amount actions" "details details details";
   }
   .expense-table .merchant-details { grid-area: details; }
   .merchant-table .merchant-summary-row { grid-template-areas: "description actions" "count total"; }

@@ -197,6 +197,9 @@ h1 { margin: 7px 0 7px; font-size: clamp(29px, 3.3vw, 42px); letter-spacing: -.0
 .expense-checkbox input { accent-color: var(--violet); width: 17px; height: 17px; margin: 0; cursor: pointer; }
 .expense-selection-count { color: var(--muted); font-size: 12px; line-height: 36px; }
 .expense-bulk-buttons { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.expense-bulk-advanced summary { list-style: none; cursor: pointer; }
+.expense-bulk-advanced summary::-webkit-details-marker { display: none; }
+.expense-bulk-advanced > .expense-bulk-buttons { margin-top: 6px; }
 .expense-bulk-notice { margin: 10px 20px; }
 .text-link { color: var(--violet-dark); font-weight: 650; }
 .text-link:hover { text-decoration: underline; }

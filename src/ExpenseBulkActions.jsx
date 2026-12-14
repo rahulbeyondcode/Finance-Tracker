@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CircleAlert, LoaderCircle, Tags, Trash2 } from "lucide-react";
+import { Braces, ChevronDown, CircleAlert, FileDown, LoaderCircle, Tags, Trash2 } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
+import { downloadExpensePdf, getExpenseExportRows } from "./expenseExport.js";
 import { MerchantLabels } from "./Labels.jsx";
 import { countLabel } from "./transactionData.js";
 import { TransactionTable } from "./Transactions.jsx";
@@ -81,14 +82,17 @@ function BulkLabelEditor({ kind, count, taxonomy, canUnassignTags, onSave, onClo
 export default function SelectableExpenses({ rows, merchantsByKey, taxonomy, onSave, empty }) {
   const [selected, setSelected] = useState(() => new Set());
   const [action, setAction] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [manualJson, setManualJson] = useState("");
   const selection = rows.filter(({ expenseKey }) => selected.has(expenseKey));
   const allSelected = rows.length > 0 && selection.length === rows.length;
 
   function clearFeedback() {
     setStatus("");
     setError("");
+    setManualJson("");
   }
 
   function toggleExpense(key) {
@@ -104,6 +108,30 @@ export default function SelectableExpenses({ rows, merchantsByKey, taxonomy, onS
   function openAction(type) {
     clearFeedback();
     setAction({ type, keys: selection.map(({ expenseKey }) => expenseKey) });
+  }
+
+  async function exportPdf() {
+    clearFeedback();
+    setExporting(true);
+    try {
+      await downloadExpensePdf(getExpenseExportRows(selection, merchantsByKey, taxonomy));
+      setStatus(`Exported ${countLabel(selection.length, "expense")}.`);
+    } catch (error) {
+      setError(error.message || "The PDF could not be exported.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function copyJson() {
+    clearFeedback();
+    const data = JSON.stringify(getExpenseExportRows(selection, merchantsByKey, taxonomy), null, 2);
+    try {
+      await navigator.clipboard.writeText(data);
+      setStatus(`Copied ${countLabel(selection.length, "expense")} as JSON.`);
+    } catch {
+      setManualJson(data);
+    }
   }
 
   return (
@@ -129,6 +157,15 @@ export default function SelectableExpenses({ rows, merchantsByKey, taxonomy, onS
                 </button>
                 <button type="button" className="button secondary" onClick={() => openAction("categories")}>Change category</button>
                 <button type="button" className="button secondary" onClick={() => openAction("tags")}><Tags size={15} /> Assign tags</button>
+                <details className="expense-bulk-advanced">
+                  <summary className="button secondary">Advanced <ChevronDown size={15} /></summary>
+                  <div className="expense-bulk-buttons">
+                    <button type="button" className="button secondary" onClick={exportPdf} disabled={exporting}>
+                      {exporting ? <LoaderCircle size={15} className="spin" /> : <FileDown size={15} />} Export as PDF
+                    </button>
+                    <button type="button" className="button secondary" onClick={copyJson}><Braces size={15} /> Copy JSON format</button>
+                  </div>
+                </details>
               </div>
             </>
           )}
@@ -136,6 +173,16 @@ export default function SelectableExpenses({ rows, merchantsByKey, taxonomy, onS
       )}
       {status && <p className="notice success expense-bulk-notice" role="status">{status}</p>}
       {error && <p className="notice error expense-bulk-notice" role="alert"><CircleAlert size={18} /> {error}</p>}
+      {manualJson && (
+        <div className="field expense-bulk-notice">
+          <p className="field-hint" role="status">Clipboard unavailable. Copy the selected JSON manually.</p>
+          <textarea aria-label="Selected expense JSON" readOnly rows={5} value={manualJson}
+            ref={(input) => {
+              input?.focus();
+              input?.select();
+            }} />
+        </div>
+      )}
       {rows.length > 0 ? (
         <TransactionTable rows={rows} merchantsByKey={merchantsByKey} taxonomy={taxonomy} onMerchantSave={onSave}
           selectedExpenseKeys={selected} onToggleExpense={toggleExpense} />

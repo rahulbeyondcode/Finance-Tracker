@@ -6,7 +6,7 @@
 
 [StatementImport.jsx](../src/StatementImport.jsx) handles file selection, preview, and save. [pdf.js](../src/pdf.js) reads PDF geometry and checks the saved functions for a match. [workspace.js](../src/workspace.js) commits confirmed imports.
 
-Each saved parser holds a name and JavaScript source. Ledger previews an import when exactly one saved parser recognizes the PDF and keeps that parser's name on the transactions.
+Each saved parser holds a name and JavaScript source. Ledger keeps the name of the parser used for the import on the transactions.
 
 ## PDF extraction
 
@@ -34,15 +34,15 @@ Return `null` for an unrelated layout or return an object with these fields:
 | Field | Expected value |
 | --- | --- |
 | `currency` | A three-letter uppercase currency code, such as `INR` or `USD`. |
-| `transactions` | An array of rows with `date` (`YYYY-MM-DD`), `description`, `direction` (`debit` or `credit`), and `amount` (an unsigned decimal string such as `"125.00"`). A row can also return `balance` as a signed or unsigned two-place decimal string, or leave it out. |
+| `transactions` | An array of rows with `date` (`YYYY-MM-DD`), `description`, `direction` (`debit` or `credit`), and `amount` (an unsigned decimal string such as `"125.00"`). A row can also return `balance` as a signed or unsigned two-place decimal string, and `time` and `reference` as the printed text. Omit these fields when the statement does not provide them. |
 | `issues` | Optional array of messages for incomplete or unreadable data. Any issue prevents saving the import. |
-| `issuer`, `statementType`, `period` | Optional statement metadata. `period`, when provided, has ISO `from` and `to` dates. |
+| `issuer`, `accountId`, `statementType`, `period` | Optional statement metadata. `accountId` is a stable string identifying the same account across statements from that issuer. Omit it when the account cannot be identified. `period`, when provided, has ISO `from` and `to` dates. |
 
 ## Automatic matching
 
 - A parser returns `null` for layouts it does not recognize. Use a distinctive issuer or statement heading along with the table structure to avoid matching unrelated statements.
-- When more than one parser recognizes a PDF, Ledger names the matches and asks you to edit their rules in Parser Library. It does not pick one by order.
-- With one match, Ledger validates the result and shows any reported issues and complete rows. An import with issues or no rows cannot be saved.
+- One valid match opens the preview directly. With multiple valid matches, choose which parser's results to preview.
+- The preview shows any reported issues and complete rows. An import with issues or no rows cannot be saved.
 
 ## Errors and recovery
 
@@ -55,7 +55,7 @@ Return `null` for an unrelated layout or return an object with these fields:
 | PDF with no selectable text | The app reports that scanned statements are not supported. There is no OCR. |
 | Unrecognized layout | The app reports that no saved parser matched. |
 | Recognized layout with reported issues | The review shows any readable rows and the issues; saving is disabled. |
-| Duplicate file for the same parser or failed browser storage write | The app reports the failure. If saving failed after review, the preview remains available. |
+| PDF already imported or failed browser storage write | The app reports the failure. If saving failed after review, the preview remains available. |
 
 ## Adding parser support
 

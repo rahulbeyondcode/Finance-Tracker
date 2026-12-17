@@ -22,15 +22,15 @@ Dependency ranges are in [package.json](../package.json); [package-lock.json](..
 | --- | --- |
 | [index.html](../index.html), [src/main.jsx](../src/main.jsx) | Vite HTML entry and React root, with `StrictMode` and the shared stylesheet. |
 | [src/App.jsx](../src/App.jsx) | Sidebar, page header, hash routes, document titles and focus, saved workspace state, and cross-tab refresh. |
-| [src/StatementImport.jsx](../src/StatementImport.jsx) | File and drag-and-drop controls, async preview and save states, issues, and saved transaction archive. |
+| [src/StatementImport.jsx](../src/StatementImport.jsx) | File and drag-and-drop controls, async preview and save states, discard, and import issues. |
 | [src/pdf.js](../src/pdf.js) | PDF.js setup, secure-context check, SHA-256, text positioning and grouping, and automatic parser matching. |
 | [src/workspace.js](../src/workspace.js) | Storage loading and saving, parser name and import duplicate checks, and tagged transaction rows. |
-| [src/Transactions.jsx](../src/Transactions.jsx) | Shared transaction table, archive parser filter, table/JSON switch, and JSON file download. |
+| [src/Transactions.jsx](../src/Transactions.jsx) | Shared transaction table, saved transaction archive with a parser filter, table/JSON switch, and JSON file download. |
 | [src/Spending.jsx](../src/Spending.jsx) | Expense selection, search, month/parser/merchant filters, sorting, summaries, and merchant directory. |
 | [src/transactionData.js](../src/transactionData.js) | Date and money formatting, exact amount comparisons and totals, and normalized merchant grouping. |
 | [src/ParserLibrary.jsx](../src/ParserLibrary.jsx) | Parser list, add and edit forms, source viewing and copying, and filtered archive links. |
 | [src/customParser.js](../src/customParser.js), [src/parserSandbox.html](../src/parserSandbox.html), [src/parserWorker.js](../src/parserWorker.js) | Custom source validation and execution in an isolated worker, with a timeout and output validation. |
-| [src/styles.css](../src/styles.css) | Responsive layouts, tables that scroll within their cards, empty/error/success states, focus styles, and reduced-motion styling. |
+| [src/styles.css](../src/styles.css) | Responsive layouts, bottom navigation on phones, width-aware table layouts, empty/error/success states, focus styles, and reduced-motion styling. |
 | [vite.config.js](../vite.config.js), [playwright.config.js](../playwright.config.js), [tests/README.md](../tests/README.md) | Build configuration, isolated browser test server, and test cases. |
 
 ## State and navigation
@@ -38,7 +38,7 @@ Dependency ranges are in [package.json](../package.json); [package-lock.json](..
 ```text
 PDF file
   -> the PDF adapter reads positioned text with PDF.js and hashes the bytes with Web Crypto
-  -> the only matching saved function returns statement data and any issues
+  -> use the single matching function's results, or let the user choose among matches
   -> review in memory
   -> explicit save adds the import to localStorage
   -> App joins saved parser IDs to transactions
@@ -50,4 +50,5 @@ PDF file
 - Saved parser links use `#transactions?parser=<id>`. The archive opens with that parser selected; its local filter can then be changed without editing the URL.
 - Expense controls use `#expenses?month=YYYY-MM&parser=<id>&merchant=<description-key>&sort=<order>`. The sort keys are `newest`, `oldest`, `highest`, and `lowest`; no sort parameter uses newest first. `replaceState` updates the current URL without creating a history entry for each selection. Search text exists only in the Expenses component and is deliberately kept out of the URL.
 - Merchant groups share the same normalized description key as the expense filters. The list is sorted by display description. Group membership and spending totals are recalculated from saved debits.
-- The sidebar includes a skip link and current-page indication; keyboard focus moves to a preview, a confirmation message, or back to the preview button as appropriate. At narrow widths, navigation and filters wrap, and transaction tables scroll inside their cards.
+- The sidebar includes a skip link and current-page indication. The parser editor and import preview bring their headings into view and move keyboard focus there. On phones the navigation links move to a fixed bottom bar with safe-area padding and space below the content. Form controls and actions grow for touch.
+- Container queries reflow populated transaction and merchant tables into stacked rows when the table area is narrow. The markup retains table roles and hidden column headings for assistive technology; the inline labels are visual only. The JSON preview wraps on phones.

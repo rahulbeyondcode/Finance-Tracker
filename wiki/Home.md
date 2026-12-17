@@ -18,7 +18,7 @@ Ledger is the React app in `Finance_Tracking`. The current workflow turns a supp
 1. **PDF imports.** Supports PDF selection, drag-and-drop, and a review step before saving.
 2. **Named imports.** Groups transactions by the matching parser and supports duplicate checks and JSON export.
 3. **Repeatable verification.** Added Node parser tests and Playwright tests against a production build. Added `npm start` alongside `npm run dev`.
-4. **Four-page workspace.** Statement imports, Expenses, Merchants, and Parser Library have separate views. The complete transaction archive is in Statement imports.
+4. **Workspace views.** Statement imports, Expenses, Merchants, and Parser Library have separate views. Open the transaction archive from a parser's transaction-count link.
 5. **Expense exploration.** Added live search, month/parser/merchant filters, date and amount sorting, and totals for the matching rows.
 6. **Parser Library.** Save, edit, and copy parser functions. Ledger uses them to match uploaded statements automatically.
 

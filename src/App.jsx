@@ -1,45 +1,59 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronRight, CircleAlert, FileUp, HardDrive, Layers3, LockKeyhole,
+  ArrowDownToLine, ArrowLeft, ChevronRight, CircleAlert, Download, FileUp, HardDrive, Layers3, LockKeyhole,
   ReceiptText, Store, Tags,
 } from "lucide-react";
 import Labels from "./Labels.jsx";
+import LocalData from "./LocalData.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
 import Merchants from "./Merchants.jsx";
+import MergeMerchants from "./MergeMerchants.jsx";
 import { Expenses } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
-import { getDistinctExpenses } from "./transactionData.js";
+import { getHistoryRows } from "./statementHistory.js";
 import { TransactionArchive } from "./Transactions.jsx";
+import { WorkspaceExport, WorkspaceImport } from "./WorkspaceBackup.jsx";
 import { EMPTY_WORKSPACE, STORAGE_KEY, getWorkspaceStatements, loadWorkspace } from "./workspace.js";
 
 const pages = {
   expenses: {
     title: "Expenses",
-    description: "See debit transactions from your saved statements. Exact overlaps are counted once.",
+    description: "See debit transactions reconciled across your saved statements.",
     Icon: ReceiptText,
+  },
+  credits: {
+    title: "Credits",
+    description: "See credit transactions reconciled across your saved statements.",
+    Icon: ArrowDownToLine,
   },
   merchants: {
     title: "Merchants",
-    description: "See where you spend, grouped by the descriptions in your statements.",
+    description: "Manage merchant aliases and default transaction details.",
     Icon: Store,
   },
   labels: {
     title: "Categories & Tags",
-    shortTitle: "Categories",
-    description: "Organise merchants with categories and coloured tags.",
+    shortTitle: "Labels",
+    description: "Manage categories and coloured tags for merchants and transactions.",
     Icon: Tags,
   },
   import: {
     title: "Statement imports",
     shortTitle: "Imports",
-    description: "Upload a PDF statement and review the transactions before saving.",
+    description: "Add statements to one review and save the batch when it’s ready.",
     Icon: FileUp,
   },
   parsers: {
     title: "Parser Library",
-    shortTitle: "Parsers",
-    description: "Add, edit, and copy the functions that read your statements.",
+    navTitle: "Parsers",
+    description: "Manage the parsers and tags used for your statements.",
     Icon: Layers3,
+  },
+  "export-workspace": {
+    title: "Export workspace",
+    navTitle: "Backups",
+    description: "Download a complete copy of your Ledger workspace.",
+    Icon: HardDrive,
   },
 };
 
@@ -47,6 +61,29 @@ const archivePage = {
   title: "Transaction archive",
   description: "Browse all rows from your saved statements.",
 };
+const mergePage = { title: "Merge Merchants", description: "Keep one merchant and move the other merchants’ transaction links to it." };
+const dataPage = { title: "Local data", description: "See what Ledger keeps in this browser and remove individual records." };
+const restorePage = { title: "Import workspace", description: "Bring a saved Ledger workspace into this browser." };
+
+const navGroups = [
+  { id: "nav-transactions", title: "Transactions", links: ["expenses", "credits"] },
+  { id: "nav-library", title: "Library", links: ["merchants", "labels", "parsers"] },
+];
+
+function SidebarLink({ id, currentPage, className }) {
+  const { title, navTitle = title, shortTitle, Icon } = pages[id];
+  return (
+    <a className={className} href={`#${id}`} aria-label={navTitle} aria-current={currentPage === id ? "page" : undefined}>
+      <Icon size={18} aria-hidden="true" />
+      {shortTitle ? (
+        <>
+          <span className="nav-full-title">{navTitle}</span>
+          <span className="nav-short-title">{shortTitle}</span>
+        </>
+      ) : <span>{navTitle}</span>}
+    </a>
+  );
+}
 
 function readSavedWorkspace() {
   try {
@@ -59,23 +96,28 @@ function readSavedWorkspace() {
 export default function App() {
   const [saved, setSaved] = useState(readSavedWorkspace);
   const [hash, setHash] = useState(() => window.location.hash);
+  const [restoreCount, setRestoreCount] = useState(0);
   const main = useRef(null);
   const [view, query] = hash.slice(1).split("?");
   const archive = view === "transactions";
-  const pageId = archive || Object.hasOwn(pages, view) ? view : "import";
-  const { title, description } = archive ? archivePage : pages[pageId];
+  const merge = view === "merge-merchants";
+  const localData = view === "local-data";
+  const workspaceImport = view === "import-workspace";
+  const pageId = merge ? "merchants" : workspaceImport ? "export-workspace"
+    : archive || localData || Object.hasOwn(pages, view) ? view : "import";
+  const { title, description } = merge ? mergePage : archive ? archivePage : localData ? dataPage
+    : workspaceImport ? restorePage : pages[pageId];
   const params = new URLSearchParams(query);
+  const helperSection = params.get("section") === "helpers";
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
-  const { parsers, imports, merchantDetails, hiddenExpenseKeys, hiddenMerchantKeys, expenseAssignments, categories = [], tags = [] } = saved.data;
+  const archiveStatementId = archive ? params.get("statement") ?? "" : "";
+  const { parsers, imports, merchants, transactionHistory, categories, tags } = saved.data;
+  const archiveStatement = imports.find(({ id }) => id === archiveStatementId);
   const taxonomy = { categories, tags };
-  const { transactions, expenses } = useMemo(() => {
-    const statements = getWorkspaceStatements({ imports, parsers });
-    return {
-      transactions: statements.flatMap(({ rows }) => rows),
-      expenses: getDistinctExpenses(statements, hiddenExpenseKeys)
-        .map((row) => ({ ...row, assignment: expenseAssignments?.[row.expenseKey] })),
-    };
-  }, [imports, parsers, hiddenExpenseKeys, expenseAssignments]);
+  const statements = useMemo(() => getWorkspaceStatements({ imports, parsers }), [imports, parsers]);
+  const history = useMemo(() => getHistoryRows({ imports, parsers, transactionHistory }), [imports, parsers, transactionHistory]);
+  const expensePage = pageId === "expenses";
+  const creditPage = pageId === "credits";
 
   useEffect(() => {
     function refreshWorkspace(event) {
@@ -94,25 +136,35 @@ export default function App() {
 
   useEffect(() => {
     document.title = `Ledger | ${title}`;
+    const focusedReview = view === "import" && new URLSearchParams(window.location.hash.split("?")[1]).has("review");
     if (archive) {
       const section = document.getElementById("transactions");
       section?.focus({ preventScroll: true });
       section?.scrollIntoView();
-    } else if (view) {
+    } else if (view === "import" && helperSection) {
+      const link = document.getElementById("view-saved-helpers");
+      link?.focus({ preventScroll: true });
+      link?.scrollIntoView({ block: "center" });
+    } else if (view && !focusedReview) {
       main.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
-  }, [view, title, archive, archiveParserId]);
+  }, [view, title, archive, archiveParserId, archiveStatementId, helperSection]);
 
-  function updateExpenseParams(nextParams) {
+  function updatePageParams(nextParams) {
     const query = nextParams.toString();
-    const nextHash = query ? `#expenses?${query}` : "#expenses";
+    const nextHash = query ? `#${pageId}?${query}` : `#${pageId}`;
     window.history.replaceState(window.history.state, "", nextHash);
     setHash(nextHash);
   }
 
   function updateSavedWorkspace(data) {
     setSaved({ data, error: "" });
+  }
+
+  function restoreSavedWorkspace(data) {
+    updateSavedWorkspace(data);
+    setRestoreCount((count) => count + 1);
   }
 
   return (
@@ -130,18 +182,14 @@ export default function App() {
           <span className="local-badge sidebar-badge"><span /> On this device</span>
         </div>
         <nav aria-label="Workspace">
-          <div className="nav-label">WORKSPACE</div>
-          {Object.entries(pages).map(([id, { title: label, shortTitle, Icon }]) => (
-            <a key={id} href={`#${id}`} aria-label={label} aria-current={pageId === id ? "page" : undefined}>
-              <Icon size={18} />
-              {shortTitle ? (
-                <>
-                  <span className="nav-full-title">{label}</span>
-                  <span className="nav-short-title">{shortTitle}</span>
-                </>
-              ) : <span>{label}</span>}
-            </a>
+          <SidebarLink id="import" currentPage={pageId} className="nav-primary" />
+          {navGroups.map(({ id, title, links }) => (
+            <div className="nav-group" role="group" aria-labelledby={id} key={id}>
+              <p className="nav-label" id={id}>{title}</p>
+              {links.map((link) => <SidebarLink key={link} id={link} currentPage={pageId} />)}
+            </div>
           ))}
+          <SidebarLink id="export-workspace" currentPage={pageId} />
         </nav>
         <div className="sidebar-note">
           <LockKeyhole size={17} />
@@ -162,44 +210,62 @@ export default function App() {
               <h1>{title}</h1>
               <p>{description}</p>
             </div>
-            {(pageId === "expenses" || pageId === "merchants") && (
+            {!merge && (expensePage || creditPage || pageId === "merchants") && (
               <a className="button secondary" href="#import"><FileUp size={17} /> Import a statement</a>
             )}
             {pageId === "import" && imports.length > 0 && (
               <a className="button secondary" href="#transactions"><ReceiptText size={17} /> Manage saved statements</a>
             )}
+            {localData && helperSection && (
+              <a className="button secondary" href={`#import?${params}`}><ArrowLeft size={17} aria-hidden="true" /> Back to statement imports</a>
+            )}
+            {pageId === "export-workspace" && (workspaceImport
+              ? <a className="button secondary" href="#export-workspace"><Download size={17} /> Export workspace</a>
+              : <a className="button secondary" href="#import-workspace"><FileUp size={17} /> Import workspace</a>)}
           </div>
 
           {saved.error && <p className="notice error" role="alert"><CircleAlert size={18} /> {saved.error}</p>}
           <div hidden={pageId !== "import"}>
             <StatementImport
+              key={restoreCount}
               workspace={saved.data}
+              savedTransactions={history}
               onSave={updateSavedWorkspace}
+              params={pageId === "import" ? params : new URLSearchParams()}
+              onParamsChange={updatePageParams}
             />
           </div>
           {archive && (
             <TransactionArchive
-              key={archiveParserId}
+              key={`${archiveParserId}:${archiveStatementId}`}
               parsers={parsers}
-              transactions={transactions}
+              taxonomy={taxonomy}
+              transactions={statements.filter(({ id }) => !archiveStatementId || id === archiveStatementId).flatMap(({ rows }) => rows)}
+              statementFilter={archiveStatementId ? archiveStatement?.sourceFile ?? "Unavailable statement" : ""}
               initialParserId={archiveParserId}
               hasStatements={imports.length > 0}
               onDelete={updateSavedWorkspace}
             />
           )}
-          {pageId === "expenses" && (
-            <Expenses rows={expenses} merchantDetails={merchantDetails} taxonomy={taxonomy} params={params}
-              onParamsChange={updateExpenseParams} onMerchantSave={updateSavedWorkspace} />
+          {localData && <LocalData workspace={saved.data} onSave={updateSavedWorkspace} />}
+          {pageId === "export-workspace" && (workspaceImport
+            ? <WorkspaceImport onRestore={restoreSavedWorkspace} />
+            : <WorkspaceExport />)}
+          {(expensePage || creditPage) && (
+            <Expenses key={pageId} direction={creditPage ? "credit" : "debit"}
+              rows={history.filter(({ direction }) => direction === (creditPage ? "credit" : "debit"))}
+              merchants={merchants} taxonomy={taxonomy} params={params}
+              onParamsChange={updatePageParams} onMerchantSave={updateSavedWorkspace} />
           )}
-          {pageId === "merchants" && (
-            <Merchants rows={expenses} merchantDetails={merchantDetails} hiddenMerchantKeys={hiddenMerchantKeys}
-              taxonomy={taxonomy} onSave={updateSavedWorkspace} />
-          )}
-          {pageId === "labels" && <Labels taxonomy={taxonomy} onSave={updateSavedWorkspace} />}
+          {pageId === "merchants" && (merge
+            ? <MergeMerchants merchants={merchants} transactions={transactionHistory} taxonomy={taxonomy} onSave={updateSavedWorkspace} />
+            : <Merchants rows={history.filter(({ direction }) => direction === "debit")}
+              merchants={merchants} taxonomy={taxonomy} onSave={updateSavedWorkspace} />)}
+          {pageId === "labels" && <Labels taxonomy={taxonomy} parsers={parsers} onSave={updateSavedWorkspace} />}
           {pageId === "parsers" && (
-            <ParserLibrary parsers={parsers} imports={imports} onSave={updateSavedWorkspace} />
+            <ParserLibrary parsers={parsers} imports={imports} taxonomy={taxonomy} onSave={updateSavedWorkspace} />
           )}
-          <footer className="footer"><HardDrive size={15} /> Parser functions and transactions are saved in this browser.</footer>
+          <footer className="footer"><HardDrive size={15} /> <a className="text-link" href="#local-data">Manage local data</a></footer>
         </main>
       </div>
     </div>

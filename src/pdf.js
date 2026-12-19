@@ -1,7 +1,6 @@
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { runCustomParser, validateCustomStatement } from "./customParser.js";
-import { assertNewPdf } from "./workspace.js";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -28,7 +27,15 @@ function groupLines(items) {
   return lines.map(({ items }) => items.sort((a, b) => a.x - b.x));
 }
 
-export async function readStatementMatches(file, parsers, imports) {
+function isPaymentActivityReport(lines) {
+  const text = lines.flat().map(({ text }) => text).join(" ");
+  return /\btransaction history\b/i.test(text) &&
+    /\bpayment id\s*\/\s*reference number\b/i.test(text) &&
+    /\bpay\s*\/\s*collect\b/i.test(text) &&
+    /\bdr\s*\/\s*cr\b/i.test(text);
+}
+
+export async function readStatementMatches(file, parsers, knownStatements) {
   if (!globalThis.crypto?.subtle) {
     throw new Error("Open this app on localhost or over HTTPS to import a PDF.");
   }
@@ -38,7 +45,10 @@ export async function readStatementMatches(file, parsers, imports) {
   const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  assertNewPdf(imports, fingerprint);
+  if (knownStatements.some((statement) => statement.fingerprint === fingerprint)) {
+    return [{ statement: { fingerprint } }];
+  }
+  if (!parsers.length) throw new Error("Add a parser function in Parser Library before importing a PDF.");
   const task = getDocument({ data: bytes, isEvalSupported: false });
   const pages = [];
 
@@ -62,6 +72,9 @@ export async function readStatementMatches(file, parsers, imports) {
   if (!pages.some((lines) => lines.length)) {
     throw new Error("No selectable text was found. Scanned statements are not supported yet.");
   }
+  if (pages.some(isPaymentActivityReport)) {
+    throw new Error("This is a payment activity report. Convert it to helper JSON and use the helper uploader.");
+  }
 
   const matches = [];
   const failures = [];
@@ -79,7 +92,11 @@ export async function readStatementMatches(file, parsers, imports) {
 
     try {
       const statement = validateCustomStatement(result);
-      matches.push({ parser, statement: { ...statement, fingerprint, sourceFile: file.name } });
+      const originalParsedData = snapshotParsedData(result);
+      matches.push({
+        parser,
+        statement: { ...statement, fingerprint, sourceFile: file.name, originalParsedData },
+      });
     } catch (error) {
       validationError ??= error;
     }
@@ -89,4 +106,12 @@ export async function readStatementMatches(file, parsers, imports) {
   if (validationError) throw validationError;
   const detail = failures.length ? ` Some parsers could not run: ${failures.join("; ")}` : "";
   throw new Error(`No saved parser matched this PDF.${detail}`);
+}
+
+function snapshotParsedData(result) {
+  try {
+    return JSON.parse(JSON.stringify(result));
+  } catch {
+    throw new Error("The parser output must be JSON-compatible so the original data can be kept.");
+  }
 }

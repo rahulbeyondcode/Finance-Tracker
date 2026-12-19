@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, CircleAlert, LoaderCircle, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
+import { ChevronDown, CircleAlert, LoaderCircle, LockKeyhole, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
 import { getMerchantKey } from "./transactionData.js";
 import { buildLabel, DEFAULT_TAG_COLOR, deleteLabel, labelKinds, saveLabel } from "./workspace.js";
@@ -39,7 +39,10 @@ export function TagPill({ tag, onRemove, disabled }) {
 
 const unassignCategoryOption = { id: "", title: "Unassign category" };
 
-function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, disabled, openOnFocus, allowUnassign }) {
+export function LabelPicker({
+  kind, labels, selectedIds, onSelect, onRemove, onAdd, disabled, openOnFocus, allowUnassign,
+  label, describedBy, preferMatches,
+}) {
   const id = useId();
   const input = useRef(null);
   const control = useRef(null);
@@ -49,16 +52,17 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
   const [query, setQuery] = useState(null);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [error, setError] = useState("");
-  const { singular, field } = labelKinds[kind];
+  const merchantPicker = kind === "merchants";
+  const { singular, field } = merchantPicker ? { singular: "merchant", field: "title" } : labelKinds[kind];
   const multiple = kind === "tags";
   const choices = allowUnassign ? [unassignCategoryOption, ...labels] : labels;
-  const selectedCategory = multiple ? null : choices.find(({ id }) => id === selectedIds[0]);
+  const selectedOption = multiple ? null : choices.find(({ id }) => id === selectedIds[0]);
   const selectedTags = multiple ? labels.filter(({ id }) => selectedIds.includes(id)) : [];
   const text = query?.trim() ?? "";
   const term = getMerchantKey(text);
-  const matches = choices.filter((label) => getMerchantKey(label[field]).includes(term));
+  const matches = choices.filter((option) => getMerchantKey(option.searchText ?? option[field]).includes(term));
   const options = multiple ? matches.filter(({ id }) => !selectedIds.includes(id)) : matches;
-  const canAdd = Boolean(term) && !matches.some((label) => label !== unassignCategoryOption);
+  const canAdd = Boolean(onAdd && term) && !matches.some((option) => option !== unassignCategoryOption);
   const listOpen = open && options.length > 0;
 
   useLayoutEffect(() => {
@@ -66,6 +70,8 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
     const anchor = control.current;
     const overlay = popup.current;
     const viewport = window.visualViewport;
+    const editorBody = anchor.closest(".transaction-editor .merchant-modal-body");
+    const matchActions = anchor.closest(".merchant-match-dialog")?.querySelector(".confirm-actions");
     const opensDownward = Boolean(anchor.closest(".bulk-label-dialog"));
     const gap = 6;
     const edgeInset = 8;
@@ -76,23 +82,32 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
 
     function position() {
       const bounds = anchor.getBoundingClientRect();
-      const top = viewport?.offsetTop ?? 0;
-      const bottom = top + (viewport?.height ?? window.innerHeight);
-      const above = Math.max(0, bounds.top - top - gap - edgeInset);
-      const below = Math.max(0, bottom - bounds.bottom - gap - edgeInset);
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      const editorBounds = editorBody?.getBoundingClientRect();
+      // Keep suggestions within the editor body so Save and Cancel stay reachable.
+      const top = Math.max(viewportTop, editorBounds?.top ?? viewportTop);
+      const bottom = Math.min(viewportBottom, editorBounds?.bottom ?? viewportBottom,
+        matchActions?.getBoundingClientRect().top ?? viewportBottom);
+      const anchorTop = Math.min(bounds.top, bottom);
+      const anchorBottom = Math.max(bounds.bottom, top);
+      const above = Math.max(0, anchorTop - top - gap - edgeInset);
+      const below = Math.max(0, bottom - anchorBottom - gap - edgeInset);
 
       overlay.style.left = `${bounds.left}px`;
       overlay.style.width = `${bounds.width}px`;
       const wanted = Math.min(maxHeight, overlay.scrollHeight + 2);
       const placeAbove = !opensDownward && wanted > below && (above >= wanted || above > below);
       overlay.style.maxHeight = `${Math.min(maxHeight, placeAbove ? above : below)}px`;
-      overlay.style.top = `${placeAbove ? bounds.top - gap - overlay.offsetHeight : bounds.bottom + gap}px`;
+      overlay.style.top = `${placeAbove ? anchorTop - gap - overlay.offsetHeight : anchorBottom + gap}px`;
     }
 
     position();
     const observer = new ResizeObserver(position);
     observer.observe(anchor);
     observer.observe(overlay);
+    if (editorBody) observer.observe(editorBody);
+    if (matchActions) observer.observe(matchActions);
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
     viewport?.addEventListener("scroll", position);
@@ -146,8 +161,8 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
     } else if (event.key === "Enter" && open && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (options[activeIndex]) select(options[activeIndex].id);
+      else if (options.length && (preferMatches || !canAdd)) select(options[0].id);
       else if (canAdd) add();
-      else if (options.length) select(options[0].id);
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -159,7 +174,7 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
     <div className="field label-picker" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) close();
     }}>
-      <label htmlFor={id}>{multiple ? "Tags" : "Category"}</label>
+      <label htmlFor={id}>{label ?? (multiple ? "Tags" : "Category")}</label>
       <div ref={control} className="label-control">
         <div className="label-control-content">
           {selectedTags.map((tag) => (
@@ -169,10 +184,11 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
             }} />
           ))}
           <input id={id} ref={input} role="combobox" autoComplete="off" aria-autocomplete="list"
+            aria-describedby={describedBy}
             aria-expanded={listOpen} aria-controls={listOpen ? `${id}-options` : undefined}
             aria-activedescendant={listOpen && options[activeIndex] ? `${id}-option-${activeIndex}` : undefined}
-            value={query ?? (open ? "" : selectedCategory?.title ?? "")}
-            placeholder={multiple ? "Search tags" : selectedCategory?.title ?? "Search categories"}
+            value={query ?? (open ? "" : selectedOption?.[field] ?? "")}
+            placeholder={selectedOption?.[field] ?? `Search ${kind}`}
             disabled={disabled}
             onFocus={openOnFocus ? () => setOpen(true) : undefined}
             onClick={() => setOpen(true)}
@@ -184,8 +200,8 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
             }}
             onKeyDown={handleKeyDown} />
         </div>
-        {selectedCategory && !allowUnassign && (
-          <button type="button" className="label-clear" aria-label="Clear category" disabled={disabled}
+        {selectedOption && !allowUnassign && (
+          <button type="button" className="label-clear" aria-label={`Clear ${singular}`} disabled={disabled}
             onClick={() => select("")}><X size={16} /></button>
         )}
         <ChevronDown size={16} aria-hidden="true" />
@@ -193,13 +209,13 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
       {open && (
         <div ref={popup} className="label-popup" popover="manual">
           {listOpen && (
-            <ul ref={list} id={`${id}-options`} role="listbox" aria-label={multiple ? "Matching tags" : "Matching categories"}
+            <ul ref={list} id={`${id}-options`} role="listbox" aria-label={`Matching ${kind}`}
               className="label-options">
               {options.map((option, index) => (
                 <li key={option.id} id={`${id}-option-${index}`} role="option"
-                  aria-selected={option.id === selectedCategory?.id} data-active={activeIndex === index || undefined}
+                  aria-selected={option.id === selectedOption?.id} data-active={activeIndex === index || undefined}
                   onMouseDown={(event) => event.preventDefault()} onClick={() => select(option.id)}>
-                  {multiple ? <TagPill tag={option} /> : option.title}
+                  {multiple ? <TagPill tag={option} /> : option[field]}
                 </li>
               ))}
             </ul>
@@ -212,7 +228,8 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
           )}
           {!listOpen && !canAdd && (
             <p className="field-hint" role="status">
-              {term ? "Matching tags are already selected." : `Type to search or add a ${singular}.`}
+              {merchantPicker ? "No matching merchants." :
+                term ? "Matching tags are already selected." : `Type to search or add a ${singular}.`}
             </p>
           )}
           {error && <p className="notice error" role="alert"><CircleAlert size={18} /> {error}</p>}
@@ -222,7 +239,9 @@ function LabelPicker({ kind, labels, selectedIds, onSelect, onRemove, onAdd, dis
   );
 }
 
-export function MerchantLabels({ taxonomy, selection, onChange, disabled, kind, openOnFocus = true, allowUnassignCategory = false }) {
+export function MerchantLabels({
+  taxonomy, selection, onChange, disabled, kind, openOnFocus = true, allowUnassignCategory = false,
+}) {
   const { categoryId, tagIds, newLabels } = selection;
   const categories = [...taxonomy.categories, ...newLabels.categories];
   const tags = [...taxonomy.tags, ...newLabels.tags];
@@ -306,7 +325,7 @@ function LabelEditor({ kind, original, onSave, onClose }) {
   );
 }
 
-function LabelList({ kind, labels, onSave }) {
+function LabelList({ kind, labels, parserTagIds, onSave }) {
   const [editor, setEditor] = useState(null);
   const [deletion, setDeletion] = useState(null);
   const { singular, field } = labelKinds[kind];
@@ -327,10 +346,16 @@ function LabelList({ kind, labels, onSave }) {
             <li key={label.id}>
               {kind === "tags" ? <TagPill tag={label} /> : <span>{label.title}</span>}
               <div className="row-actions">
-                <button type="button" className="icon-button row-action" aria-label={`Edit ${singular} ${label[field]}`}
+                {parserTagIds?.has(label.id) && (
+                  <span className="field-hint parser-tag-note"><LockKeyhole size={14} aria-hidden="true" /> Used by a parser</span>
+                )}
+                <button type="button" className="icon-button row-action"
+                  aria-label={`Edit ${singular} ${label[field]}`}
                   onClick={() => setEditor({ original: label })}><Pencil size={16} /></button>
-                <button type="button" className="icon-button row-action row-delete" aria-label={`Delete ${singular} ${label[field]}`}
-                  onClick={() => setDeletion(label)}><Trash2 size={16} /></button>
+                {!parserTagIds?.has(label.id) && (
+                  <button type="button" className="icon-button row-action row-delete" aria-label={`Delete ${singular} ${label[field]}`}
+                    onClick={() => setDeletion(label)}><Trash2 size={16} /></button>
+                )}
               </div>
             </li>
           ))}
@@ -344,11 +369,12 @@ function LabelList({ kind, labels, onSave }) {
   );
 }
 
-export default function Labels({ taxonomy, onSave }) {
+export default function Labels({ taxonomy, parsers, onSave }) {
+  const parserTagIds = new Set(parsers.flatMap(({ tagIds }) => tagIds));
   return (
     <div className="import-flow">
       <LabelList kind="categories" labels={taxonomy.categories} onSave={onSave} />
-      <LabelList kind="tags" labels={taxonomy.tags} onSave={onSave} />
+      <LabelList kind="tags" labels={taxonomy.tags} parserTagIds={parserTagIds} onSave={onSave} />
     </div>
   );
 }

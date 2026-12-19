@@ -25,9 +25,8 @@ function MerchantRow({ merchant, taxonomy, onSave }) {
   );
 }
 
-export default function Merchants({ rows, merchantDetails, hiddenMerchantKeys, taxonomy, onSave }) {
-  const hidden = new Set(hiddenMerchantKeys);
-  const merchants = getMerchantGroups(rows, merchantDetails).filter(({ key }) => !hidden.has(key));
+export default function Merchants({ rows, merchants, taxonomy, onSave }) {
+  const groups = getMerchantGroups(rows, merchants).filter(({ details }) => details);
 
   return (
     <section className="card" aria-labelledby="merchants-title">
@@ -35,11 +34,12 @@ export default function Merchants({ rows, merchantDetails, hiddenMerchantKeys, t
         <span className="heading-icon violet"><Store size={21} /></span>
         <div>
           <h2 id="merchants-title">Merchant directory</h2>
-          <p>Matching descriptions are grouped regardless of case or extra spaces.</p>
+          <p>Set nicknames, aliases and default transaction details.</p>
         </div>
-        <span className="count-badge" aria-label={countLabel(merchants.length, "merchant")}>{merchants.length}</span>
+        <span className="count-badge" aria-label={countLabel(groups.length, "merchant")}>{groups.length}</span>
+        {groups.length > 1 && <a className="button secondary" href="#merge-merchants">Merge Merchants</a>}
       </div>
-      {merchants.length > 0 ? (
+      {groups.length > 0 ? (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Merchants table">
           <table className="responsive-table expandable-table merchant-table" role="table">
             <thead role="rowgroup">
@@ -51,7 +51,7 @@ export default function Merchants({ rows, merchantDetails, hiddenMerchantKeys, t
               </tr>
             </thead>
             <tbody role="rowgroup">
-              {merchants.map((merchant) => <MerchantRow key={merchant.key} merchant={merchant} taxonomy={taxonomy} onSave={onSave} />)}
+              {groups.map((merchant) => <MerchantRow key={merchant.key} merchant={merchant} taxonomy={taxonomy} onSave={onSave} />)}
             </tbody>
           </table>
         </div>
@@ -59,7 +59,7 @@ export default function Merchants({ rows, merchantDetails, hiddenMerchantKeys, t
         <div className="empty-state transaction-empty">
           <span className="empty-icon"><Store size={22} /></span>
           <strong>No merchants yet</strong>
-          <p>Merchant groups appear once you import a statement with debit transactions.</p>
+          <p>Merchants appear once you save a statement import.</p>
         </div>
       )}
     </section>

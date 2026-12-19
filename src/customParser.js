@@ -1,5 +1,6 @@
 import sandboxHtml from "./parserSandbox.html?raw";
 import workerSource from "./parserWorker.js?raw";
+import { DEFAULT_CURRENCY, isCurrencyCode, isTransactionDate, normalizeTransactionDate } from "./transactionData.js";
 
 export const CUSTOM_PARSER_ENTRY = "parseStatement(pages)";
 
@@ -34,12 +35,6 @@ export function runCustomParser(code, pages) {
   });
 }
 
-function isDate(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
 function isAmount(value, pattern) {
   return typeof value === "string" && pattern.test(value) && Number.isFinite(Number(value));
 }
@@ -49,9 +44,12 @@ function isOptionalText(value) {
 }
 
 export function validateCustomStatement(statement) {
-  const { issuer, accountId, statementType, currency, period, transactions, issues = [] } = statement ?? {};
-  if (!Array.isArray(transactions) || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) {
-    throw new Error("The parser must return a currency code and a transactions array.");
+  const { issuer, accountId, statementType, currency = DEFAULT_CURRENCY, period, transactions, issues = [] } = statement ?? {};
+  if (!Array.isArray(transactions)) {
+    throw new Error("The parser must return a list of statement transactions.");
+  }
+  if (!isCurrencyCode(currency)) {
+    throw new Error("The parser currency must be a three-letter uppercase code when provided.");
   }
   if (!Array.isArray(issues) || !issues.every((issue) => typeof issue === "string" && issue.trim())) {
     throw new Error("Parser issues must be an array of messages.");
@@ -61,8 +59,14 @@ export function validateCustomStatement(statement) {
   }
 
   const rows = transactions.map((row, index) => {
-    const { date, description, direction, amount, balance = null, time, reference } = row ?? {};
-    if (!isDate(date) || typeof description !== "string" || !description.trim() ||
+    const { date: printedDate, merchant, description = merchant, transaction_type: transactionType, direction = transactionType,
+      amount, balance = null, time: printedTime, reference } = row ?? {};
+    const date = normalizeTransactionDate(printedDate);
+    // The saved date-only export parsers supply a placeholder instead of a printed time.
+    const assumedTime = row?.description === undefined && merchant !== undefined &&
+      typeof printedTime === "string" && /^12:00\s*am$/i.test(printedTime.trim());
+    const time = assumedTime ? undefined : printedTime;
+    if (!date || typeof description !== "string" || !description.trim() ||
         !["debit", "credit"].includes(direction) || !isAmount(amount, /^\d+\.\d{2}$/) ||
         (balance !== null && !isAmount(balance, /^-?\d+\.\d{2}$/))) {
       throw new Error(`Parser transaction ${index + 1} has an invalid date, description, direction, amount, or balance.`);
@@ -77,7 +81,7 @@ export function validateCustomStatement(statement) {
     };
   });
 
-  if (period != null && (!isDate(period.from) || !isDate(period.to) || period.from > period.to)) {
+  if (period != null && (!isTransactionDate(period.from) || !isTransactionDate(period.to) || period.from > period.to)) {
     throw new Error("The parser returned an invalid statement period.");
   }
   return {

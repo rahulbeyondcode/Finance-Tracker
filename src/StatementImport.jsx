@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -6,36 +6,154 @@ import {
   FileText,
   FileUp,
   LoaderCircle,
+  Sparkles,
   X,
 } from "lucide-react";
+import ConfirmDelete from "./ConfirmDelete.jsx";
+import { reviewImport } from "./enrichment.js";
+import HelperConflict from "./HelperConflict.jsx";
+import HelperUpload from "./HelperUpload.jsx";
+import { ReviewSummary, reviewSummary, SavedImportSummary } from "./ImportSummary.jsx";
+import MerchantExpenseHistory from "./MerchantExpenseHistory.jsx";
+import MerchantMatch from "./MerchantMatch.jsx";
+import { createMerchantDirectory, merchantName } from "./merchantData.js";
+import StatementConflict from "./StatementConflict.jsx";
+import StatementTagging from "./StatementTagging.jsx";
+import { getPendingStatements, previewRowKey } from "./statementHistory.js";
+import TransactionEditor from "./TransactionEditor.jsx";
 import { TransactionView } from "./Transactions.jsx";
-import { getTaggedTransactions, saveImport } from "./workspace.js";
-import { countLabel } from "./transactionData.js";
+import { enrichImport, getReviewTaxonomy, linkPreviewMerchant, rejectImport, resolveHelperMatch, resolveMerchantMatch,
+  resolveStatementConflict, saveImport, savePreviewEdit, savePreviewMerchant, setPreviewRowExcluded, stageStatement } from "./workspace.js";
+import { countLabel, getMerchantKey } from "./transactionData.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
-export default function StatementImport({ workspace, onSave }) {
+export default function StatementImport({ workspace, savedTransactions, onSave, params, onParamsChange }) {
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [pending, setPending] = useState("");
   const [formError, setFormError] = useState("");
+  const [enrichmentError, setEnrichmentError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [success, setSuccess] = useState("");
+  const [savedResult, setSavedResult] = useState(null);
   const [parserChoice, setParserChoice] = useState(null);
-  const [preview, setPreview] = useState(null);
+  const [tagging, setTagging] = useState(null);
+  const [rejectRevision, setRejectRevision] = useState(null);
+  const [conflict, setConflict] = useState(null);
+  const [merchantMatch, setMerchantMatch] = useState(null);
+  const [helperMatch, setHelperMatch] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const [merchantHistory, setMerchantHistory] = useState(null);
+  const [helperForm, setHelperForm] = useState(0);
   const fileInput = useRef(null);
-  const previewButton = useRef(null);
+  const helperPicker = useRef(null);
   const parserChoiceHeading = useRef(null);
   const previewHeading = useRef(null);
+  const reviewFilter = useRef(null);
   const successMessage = useRef(null);
-  const { parsers, imports } = workspace;
+  const { parsers, imports, pendingImport } = workspace;
   const locked = Boolean(pending);
+  const statements = useMemo(() => getPendingStatements(workspace), [workspace]);
+  const batch = pendingImport?.batchId ?? statements[0]?.id;
+  const latestStatement = statements.at(-1)?.id;
+  const revision = pendingImport?.revision;
+  const helperCount = workspace.helpers.length;
+  const issueCount = statements.reduce((total, { issues }) => total + issues.length, 0);
+  const hasIssues = issueCount > 0;
+  const selectedParserId = parserChoice?.selectedParserId;
+  const choices = parserChoice?.matches;
+  const review = useMemo(() => workspace.pendingImport ? reviewImport(workspace) : null, [workspace]);
+  const taxonomy = useMemo(() => getReviewTaxonomy(workspace), [workspace]);
+  const reviewedRows = review ? [...review.rows, ...review.enrichmentRows] : [];
+  const history = new Map(review?.transactionHistory.map((transaction) => [transaction.id, transaction]));
+  const merchants = new Map(review?.merchants.map((merchant) => [merchant.id, merchant]));
+  const rows = reviewedRows.map((row) => {
+    const { source, outcome, transactionId, merchantBlocker, enrichmentStatus, edit, excluded } = row;
+    const transaction = history.get(transactionId);
+    const merchant = merchants.get(transaction?.merchantId);
+    const details = transaction ?? edit;
+    return {
+      ...source.row,
+      ...row.transactionFacts,
+      ...details?.corrections,
+      key: previewRowKey(row),
+      title: details?.title ?? "",
+      description: details?.description ?? "",
+      categoryId: details?.categoryId ?? "",
+      tagIds: details?.tagIds ?? source.tagIds,
+      time: details?.time ?? (source.time || "00:00"),
+      timeSource: details?.timeSource ?? (source.time ? "actual" : "assumed"),
+      enriched: details?.enriched ?? false,
+      merchantAlias: source.merchantAlias,
+      merchantName: merchant && merchantName(merchant),
+      spentFrom: source.spentFrom || source.row.parserName,
+      outcome,
+      excluded,
+      merchantBlocker,
+      enrichmentStatus,
+    };
+  });
+  const editorIndex = editor && editor.revision === revision
+    ? rows.findIndex(({ key }) => key === editor.row.key) : -1;
+  const editorReviewRow = reviewedRows[editorIndex];
+  const merchantHistoryIndex = merchantHistory && merchantHistory.revision === revision
+    ? rows.findIndex(({ key }) => key === merchantHistory.key) : -1;
+  const merchantHistoryRow = rows[merchantHistoryIndex];
+  const merchantHistorySource = reviewedRows[merchantHistoryIndex];
+  let savedMerchant;
+  if (merchantHistorySource) {
+    const savedMerchantId = history.get(merchantHistorySource.transactionId)?.merchantId;
+    savedMerchant = workspace.merchants.find(({ id }) => id === savedMerchantId);
+    if (!savedMerchant) {
+      const exactId = createMerchantDirectory(workspace.merchants).exactMerchantId(merchantHistorySource.source.aliasKey);
+      savedMerchant = workspace.merchants.find(({ id }) => id === exactId);
+    }
+  }
+  const previousExpenses = merchantHistorySource && savedTransactions.filter((expense) => {
+    if (expense.direction !== "debit" || expense.id === merchantHistorySource.transactionId) return false;
+    return savedMerchant ? expense.merchantId === savedMerchant.id
+      : getMerchantKey(expense.merchantAlias) === merchantHistorySource.source.aliasKey;
+  }).sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? ""));
+  const editorMerchant = editorReviewRow && !editorReviewRow.merchantBlocker
+    ? merchants.get(history.get(editorReviewRow.transactionId)?.merchantId) : undefined;
+  const statementMerchant = editorReviewRow?.source;
+  const canLinkMerchant = editorMerchant && editorReviewRow.outcome === "new" && !workspace.merchants.some(
+    (merchant) => [merchant.name, ...merchant.aliases].some((name) => getMerchantKey(name) === statementMerchant.aliasKey),
+  );
+  const merchantOptions = canLinkMerchant ? workspace.merchants.filter(({ id }) => id !== editorMerchant.id) : [];
+  const summary = reviewSummary(rows, issueCount, Boolean(pendingImport?.enrichment));
+  const requestedReview = params.get("review");
+  const requestedRun = params.get("run");
+  const requestedBatch = params.get("batch");
+  const staleSummary = Boolean(requestedReview && (!revision ||
+    (requestedBatch && requestedBatch !== batch) ||
+    (requestedRun && requestedRun !== pendingImport.enrichment?.id)));
+  const reviewOptions = summary.flatMap(({ items }) => items);
+  const selectedReview = reviewOptions.find(({ id }) => id === requestedReview);
+  const direction = params.get("direction") ?? "";
+  const matchingRows = rows.filter((row) => (!selectedReview || selectedReview.match(row)) &&
+    (!direction || direction === row.direction));
+  const visibleRows = [...matchingRows.filter((row) => !row.excluded), ...matchingRows.filter((row) => row.excluded)];
+  const blocked = hasIssues || reviewedRows.some(({ outcome, merchantBlocker, enrichmentStatus }) =>
+    outcome === "conflict" || merchantBlocker || enrichmentStatus === "conflict");
+  const filtered = Boolean(selectedReview || direction);
+  const showingIssues = selectedReview?.id === "issues";
+  const saveHint = hasIssues ? "Fix the statement read issues before saving."
+    : blocked ? "Resolve the flagged matches before saving."
+      : filtered ? "Save and reject apply to the full review." : "";
 
   useEffect(() => {
-    const heading = preview ? previewHeading.current : parserChoiceHeading.current;
+    const heading = parserChoiceHeading.current;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
-  }, [parserChoice, preview]);
+  }, [choices]);
+
+  useEffect(() => {
+    const heading = previewHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [batch, latestStatement, staleSummary]);
 
   useEffect(() => {
     if (success) successMessage.current?.focus();
@@ -43,10 +161,39 @@ export default function StatementImport({ workspace, onSave }) {
 
   function resetFeedback() {
     setFormError("");
+    setEnrichmentError("");
     setSaveError("");
     setSuccess("");
+    setSavedResult(null);
     setParserChoice(null);
-    setPreview(null);
+  }
+
+  function updateAfterMerchantSave(updated) {
+    setEditor({ ...editor, revision: updated.pendingImport.revision });
+    onSave(updated);
+  }
+
+  function usePreviousExpense(expense) {
+    const row = merchantHistoryRow;
+    const previousAccount = getMerchantKey(expense.accountTag ?? "");
+    const previousAccountTag = previousAccount === getMerchantKey(row.accountTag ?? "") ? undefined
+      : taxonomy.tags.find(({ name }) => getMerchantKey(name) === previousAccount);
+    const tagIds = [...new Set([...row.tagIds, ...expense.tagIds.filter((id) => id !== previousAccountTag?.id)])];
+    setMerchantHistory(null);
+    setEditor({ row, revision, initialEdits: {
+      title: expense.title, description: expense.description, categoryId: expense.categoryId, tagIds,
+    } });
+  }
+
+  function updateReviewFilters(values) {
+    const next = new URLSearchParams(params);
+    for (const [field, value] of Object.entries(values)) {
+      if (value) next.set(field, value);
+      else next.delete(field);
+    }
+    next.delete("run");
+    next.delete("batch");
+    onParamsChange(next);
   }
 
   function selectFile(nextFile) {
@@ -80,9 +227,19 @@ export default function StatementImport({ workspace, onSave }) {
     if (files.length === 1) selectFile(files[0]);
   }
 
-  function previewMatch(match, activeParsers) {
+  async function addStatement(match, replaceId) {
+    const { workspace: updated, statementId, alreadyPending } = await stageStatement(match, replaceId);
+    onSave(updated);
+    setFile(null);
+    if (alreadyPending) setSuccess("This statement is already in the pending review.");
+    return statementId;
+  }
+
+  function chooseParser(match) {
+    if (locked || selectedParserId === match.parser.id) return;
+    setFormError("");
     setSaveError("");
-    setPreview({ ...match, parsers: activeParsers });
+    setTagging({ match, replaceId: parserChoice.statementId, multiple: true });
   }
 
   async function handlePreview(event) {
@@ -93,20 +250,15 @@ export default function StatementImport({ workspace, onSave }) {
       setFormError("Choose a statement PDF first.");
       return;
     }
-    const activeParsers = parsers.filter(({ code }) => code);
-    if (!activeParsers.length) {
-      setFormError("Add a parser function in Parser Library before importing a PDF.");
-      return;
-    }
-
     setPending("preview");
     try {
       const { readStatementMatches } = await import("./pdf.js");
-      const matches = await readStatementMatches(file, activeParsers, imports);
+      const matches = await readStatementMatches(file, parsers, [...imports, ...statements]);
       if (matches.length === 1) {
-        previewMatch(matches[0], activeParsers);
+        if (matches[0].parser) setTagging({ match: matches[0] });
+        else await addStatement(matches[0]);
       } else {
-        setParserChoice({ matches, parsers: activeParsers });
+        setParserChoice({ matches });
       }
     } catch (error) {
       setFormError(error.message);
@@ -116,16 +268,30 @@ export default function StatementImport({ workspace, onSave }) {
   }
 
   async function handleSave() {
-    if (locked || !preview) return;
+    if (locked || !revision || blocked) return;
     setPending("save");
     setSaveError("");
     try {
-      const { workspace: updated, parser } = await saveImport(preview);
-      onSave(updated);
+      const result = await saveImport(revision);
+      onSave(result.workspace);
       selectFile(null);
-      setSuccess(
-        `Saved ${countLabel(preview.statement.transactions.length, "transaction")} under ${parser.name}.`,
-      );
+      setHelperForm((value) => value + 1);
+      if (params.has("review") || params.has("direction")) onParamsChange(new URLSearchParams());
+      const source = statements.length === 1
+        ? `under ${statements[0].sourceParserName}`
+        : `from ${countLabel(statements.length, "statement")}`;
+      const newCount = result.rows.filter(({ outcome }) => outcome === "new").length;
+      const restored = result.rows.filter(({ outcome }) => outcome === "restored").length;
+      const duplicates = result.rows.filter(({ outcome }) => outcome === "duplicate").length;
+      const excluded = [...result.rows, ...result.enrichmentRows].filter((row) => row.excluded).length;
+      const notes = [
+        `Saved ${countLabel(newCount, "transaction")} ${source}.`,
+        restored && `Restored ${countLabel(restored, "transaction")}.`,
+        duplicates && `Ignored ${countLabel(duplicates, "duplicate")}.`,
+        excluded && `Excluded ${countLabel(excluded, "row")}.`,
+      ];
+      setSuccess(notes.filter(Boolean).join(" "));
+      setSavedResult(result);
     } catch (error) {
       setSaveError(error.message);
     } finally {
@@ -133,16 +299,59 @@ export default function StatementImport({ workspace, onSave }) {
     }
   }
 
+  async function toggleExcluded(row) {
+    if (locked) return;
+    setPending("exclude");
+    setSaveError("");
+    try {
+      const { workspace: updated } = await setPreviewRowExcluded(revision, row.key, !row.excluded);
+      onSave(updated);
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function handleReject() {
+    const { workspace: updated } = await rejectImport(rejectRevision);
+    onSave(updated);
+    selectFile(null);
+    setHelperForm((value) => value + 1);
+    if (params.has("review") || params.has("direction")) onParamsChange(new URLSearchParams());
+    setSuccess("Pending import rejected.");
+  }
+
+  async function handleEnrich(event) {
+    event.preventDefault();
+    if (locked || !revision || !helperCount) return;
+    setPending("enrich");
+    setEnrichmentError("");
+    try {
+      const { workspace: updated } = await enrichImport(revision);
+      onSave(updated);
+      if (params.has("run")) {
+        const next = new URLSearchParams(params);
+        next.set("run", updated.pendingImport.enrichment.id);
+        onParamsChange(next);
+      }
+    } catch (error) {
+      setEnrichmentError(error.message);
+    } finally {
+      setPending("");
+    }
+  }
+
   return (
     <div className="import-flow">
-      <section className="card" aria-labelledby="upload-title">
+      <section className="card statement-upload" aria-labelledby="upload-title">
         <div className="card-heading">
           <span className="heading-icon violet">
             <FileUp size={21} />
           </span>
           <div>
             <h2 id="upload-title">Import a statement</h2>
-            <p>Upload a PDF and Ledger will check for matching parsers.</p>
+            <p>Upload PDFs one at a time to add them to the same review.</p>
           </div>
         </div>
 
@@ -236,10 +445,10 @@ export default function StatementImport({ workspace, onSave }) {
               <Check size={18} /> {success}
             </p>
           )}
+          {savedResult && <SavedImportSummary result={savedResult} />}
           <button
             className="button primary preview-button"
             type="submit"
-            ref={previewButton}
             disabled={locked}
           >
             {pending === "preview" ? (
@@ -254,8 +463,9 @@ export default function StatementImport({ workspace, onSave }) {
           </button>
         </form>
       </section>
+      <HelperUpload key={helperForm} helpers={workspace.helpers} chooseButtonRef={helperPicker} params={params} onSave={onSave} />
 
-      {parserChoice && (
+      {choices && (
         <section className="card" aria-labelledby="parser-choice-title">
           <div className="card-heading">
             <div>
@@ -265,14 +475,14 @@ export default function StatementImport({ workspace, onSave }) {
           </div>
           <div className="card-body">
             <div className="parser-actions matching-parsers">
-              {parserChoice.matches.map((match) => (
+              {choices.map((match) => (
                 <button
                   key={match.parser.id}
                   type="button"
                   className="button secondary"
-                  aria-pressed={preview?.parser.id === match.parser.id}
+                  aria-pressed={selectedParserId === match.parser.id}
                   disabled={locked}
-                  onClick={() => previewMatch(match, parserChoice.parsers)}
+                  onClick={() => chooseParser(match)}
                 >
                   {match.parser.name}
                 </button>
@@ -282,77 +492,214 @@ export default function StatementImport({ workspace, onSave }) {
         </section>
       )}
 
-      {preview && (
+      {staleSummary && (
+        <section className="card card-body" aria-labelledby="stale-summary-title">
+          <h2 id="stale-summary-title" ref={previewHeading} tabIndex={-1}>Review summary unavailable</h2>
+          <p className="field-hint">This import or enrichment review has changed or is no longer pending.</p>
+          <a className="text-link" href="#import">Open current statement review</a>
+        </section>
+      )}
+      {revision && !staleSummary && (
         <section className="card preview-card" aria-labelledby="preview-title">
-          <div className="card-heading">
+          <div className="card-heading preview-heading">
             <span className="heading-icon violet">
-              <FileText size={21} />
+              <FileText size={21} aria-hidden="true" />
             </span>
             <div>
               <h2 id="preview-title" tabIndex={-1} ref={previewHeading}>
                 Preview transactions
               </h2>
-              <p>
-                {preview.statement.sourceFile} ·{" "}
-                {countLabel(
-                  preview.statement.transactions.length,
-                  "transaction",
-                )}
-              </p>
+              <p>{statements.map(({ sourceFile }) => sourceFile).join(" · ")}</p>
             </div>
-            <span className="parser-tag">{preview.parser.name}</span>
+            <span className="preview-heading-count">{countLabel(rows.length, "review row")}</span>
           </div>
-          {preview.statement.issues.length > 0 && (
-            <div className="notice error preview-notice" role="alert">
-              <CircleAlert size={18} />
-              <div>
-                <strong>
-                  This statement could not be read in full. The import cannot be
-                  saved.
-                </strong>
-                <ul>
-                  {preview.statement.issues.map((issue) => (
-                    <li key={issue}>{issue}</li>
-                  ))}
-                </ul>
+          <div className="preview-overview">
+            {hasIssues && (
+              <div className="notice error preview-notice" role="alert">
+                <CircleAlert size={18} aria-hidden="true" />
+                <div>
+                  <strong>The import cannot be saved because a statement could not be read in full.</strong>
+                  <ul>
+                    {statements.flatMap(({ id, sourceFile, issues }) => issues.map((issue) => (
+                      <li key={`${id}-${issue}`}>{sourceFile}: {issue}</li>
+                    )))}
+                  </ul>
+                </div>
               </div>
+            )}
+            <form className="enrichment-controls" onSubmit={handleEnrich} aria-labelledby="enrichment-title"
+              aria-busy={pending === "enrich"}>
+              <span className="heading-icon mint"><Sparkles size={21} aria-hidden="true" /></span>
+              <div className="enrichment-copy">
+                <h3 id="enrichment-title">Timestamp enrichment</h3>
+                <p>{helperCount ? "Match helper times to the transactions in this review." : "Add helper JSON to match times to your statement rows."}</p>
+                <p className="enrichment-status" aria-live="polite">
+                  {pending === "enrich" ? "Matching transaction times…" :
+                    helperCount > 0 && `${countLabel(helperCount, "helper record")} ready`}
+                </p>
+              </div>
+              <div className="enrichment-actions">
+                {!helperCount && (
+                  <button type="button" className="button secondary" disabled={locked} onClick={() => {
+                    helperPicker.current?.focus({ preventScroll: true });
+                    helperPicker.current?.scrollIntoView({ block: "center" });
+                    helperPicker.current?.click();
+                  }}>
+                    <FileUp size={16} aria-hidden="true" /> Add helper JSON
+                  </button>
+                )}
+                <button type="submit" className="button secondary enrichment-button" disabled={locked || !helperCount}>
+                  {pending === "enrich" ? <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                    : <Sparkles size={16} aria-hidden="true" />}
+                  Enrich Data
+                </button>
+              </div>
+              {enrichmentError && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" /> {enrichmentError}</p>}
+            </form>
+            <ReviewSummary groups={summary} batch={batch} enrichmentId={pendingImport.enrichment?.id} />
+          </div>
+          <div className="preview-results">
+            <div className="review-filters" role="group" aria-label="Pending review filters">
+              <label className="field">
+                <span className="field-label">Review rows</span>
+                <select ref={reviewFilter} value={selectedReview?.id ?? ""}
+                  onChange={(event) => updateReviewFilters({ review: event.target.value })}>
+                  <option value="">All review rows</option>
+                  {reviewOptions.map(({ id, label, count }) => <option key={id} value={id}>{label} ({count})</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">Direction</span>
+                <select value={direction} onChange={(event) => updateReviewFilters({ direction: event.target.value })}>
+                  <option value="">Debits and credits</option>
+                  <option value="debit">Debits</option>
+                  <option value="credit">Credits</option>
+                </select>
+              </label>
             </div>
-          )}
-          <TransactionView
-            rows={getTaggedTransactions(preview.statement, preview.parser)}
-          />
-          {saveError && (
-            <p className="notice error preview-notice" role="alert">
-              <CircleAlert size={18} /> {saveError}
-            </p>
-          )}
+            {filtered && (
+              <div className="review-filter-note">
+                <p className="field-hint" aria-live="polite">
+                  {showingIssues ? countLabel(issueCount, "statement read issue") : `${visibleRows.length} of ${rows.length} rows shown`}
+                </p>
+                <button type="button" className="button text"
+                  onClick={() => {
+                    reviewFilter.current?.focus({ preventScroll: true });
+                    updateReviewFilters({ review: "", direction: "" });
+                  }}>Clear filters</button>
+              </div>
+            )}
+            {!showingIssues && <TransactionView rows={visibleRows} taxonomy={taxonomy}
+              emptyMessage={filtered ? "No rows match these review filters." : undefined}
+              onToggleExcluded={toggleExcluded} reviewBusy={locked}
+              onViewMerchantHistory={(row) => setMerchantHistory({ key: row.key, revision })}
+              onEdit={(row) => setEditor({ row, revision })} onResolve={(key) => {
+                const row = reviewedRows.find((candidate) => previewRowKey(candidate) === key);
+                if (row.merchantBlocker) setMerchantMatch({ row, revision });
+                else if (row.enrichmentStatus === "conflict") setHelperMatch({ row, revision });
+                else setConflict({ row, revision });
+              }} />}
+          </div>
           <div className="preview-actions">
-            <button
-              type="button"
-              className="button secondary"
-              disabled={locked}
-              onClick={() => {
-                selectFile(null);
-                previewButton.current?.focus();
-              }}
-            >
-              <X size={16} /> Discard import
-            </button>
-            <button
-              type="button"
-              className="button primary"
-              disabled={locked || preview.statement.issues.length > 0}
-              onClick={handleSave}
-            >
-              {pending === "save" ? (
-                <LoaderCircle size={17} className="spin" />
-              ) : (
-                <Check size={17} />
-              )}
-              Save transactions
-            </button>
+            {saveError && (
+              <p className="notice error preview-save-error" role="alert">
+                <CircleAlert size={18} aria-hidden="true" /> {saveError}
+              </p>
+            )}
+            {saveHint && <p id="preview-save-hint" className="field-hint">{saveHint}</p>}
+            <div className="preview-action-buttons">
+              <button type="button" className="button secondary" disabled={locked} onClick={() => setRejectRevision(revision)}>
+                <X size={16} aria-hidden="true" /> Reject import
+              </button>
+              <button type="button" className="button primary" disabled={locked || blocked} onClick={handleSave}
+                aria-describedby={saveHint ? "preview-save-hint" : undefined}>
+                {pending === "save" ? <LoaderCircle size={17} className="spin" aria-hidden="true" />
+                  : <Check size={17} aria-hidden="true" />}
+                Save transactions
+              </button>
+            </div>
           </div>
         </section>
+      )}
+      {rejectRevision && (
+        <ConfirmDelete
+          title="Reject pending import?"
+          description="This clears all statements and review data in the pending import. Saved transactions and merchant profiles are kept."
+          action="Reject import"
+          onConfirm={handleReject}
+          onClose={() => setRejectRevision(null)}
+        />
+      )}
+      {conflict && (
+        <StatementConflict
+          row={conflict.row}
+          onSave={async (decision) => {
+            const { workspace: updated } = await resolveStatementConflict(conflict.revision, conflict.row.source.id, decision);
+            onSave(updated);
+          }}
+          onClose={() => setConflict(null)}
+        />
+      )}
+      {merchantMatch && (
+        <MerchantMatch
+          alias={merchantMatch.row.source.merchantAlias}
+          blocker={merchantMatch.row.merchantBlocker}
+          candidates={merchantMatch.row.merchantCandidates}
+          merchants={workspace.merchants}
+          onSave={async (decision) => {
+            const { workspace: updated } = await resolveMerchantMatch(merchantMatch.revision, merchantMatch.row.source.id, decision);
+            onSave(updated);
+          }}
+          onClose={() => setMerchantMatch(null)}
+        />
+      )}
+      {helperMatch && (
+        <HelperConflict row={helperMatch.row} onClose={() => setHelperMatch(null)} onSave={async (decision) => {
+          const { workspace: updated } = await resolveHelperMatch(helperMatch.revision, helperMatch.row.transactionId, decision);
+          onSave(updated);
+        }} />
+      )}
+      {merchantHistoryRow && (
+        <MerchantExpenseHistory
+          name={merchantHistoryRow.merchantName ?? merchantHistoryRow.merchantAlias}
+          merchant={savedMerchant} expenses={previousExpenses} taxonomy={taxonomy}
+          onUse={merchantHistoryRow.excluded ? undefined : usePreviousExpense}
+          onClose={() => setMerchantHistory(null)}
+        />
+      )}
+      {editor && (
+        <TransactionEditor row={rows[editorIndex] ?? editor.row} merchant={editorMerchant} taxonomy={taxonomy}
+          title="Edit preview transaction" action="Save preview edit" initialEdits={editor.initialEdits} inPreview
+          merchantLink={merchantOptions.length ? {
+            statementName: statementMerchant.merchantAlias,
+            options: merchantOptions,
+            onLink: async (targetId) => {
+              const { workspace: updated } = await linkPreviewMerchant(editor.revision, editor.row.key, targetId);
+              updateAfterMerchantSave(updated);
+            },
+          } : undefined}
+          onSaveMerchant={async (original, draft) => {
+            const { workspace: updated } = await savePreviewMerchant(editor.revision, editor.row.key, original, draft);
+            updateAfterMerchantSave(updated);
+          }}
+          onSave={async (draft) => {
+            const { workspace: updated } = await savePreviewEdit(editor.revision, editor.row.key, draft);
+            onSave(updated);
+          }}
+          onClose={() => setEditor(null)} />
+      )}
+      {tagging && (
+        <StatementTagging
+          match={tagging.match}
+          tags={taxonomy.tags}
+          onAdd={async (match) => {
+            const statementId = await addStatement(match, tagging.replaceId);
+            if (tagging.multiple) {
+              setParserChoice(statementId ? { matches: choices, statementId, selectedParserId: match.parser.id } : null);
+            }
+          }}
+          onClose={() => setTagging(null)}
+        />
       )}
     </div>
   );

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Braces, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Layers3, LoaderCircle, Pencil, Plus } from "lucide-react";
+import { Braces, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Layers3, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import ConfirmDelete from "./ConfirmDelete.jsx";
 import { CLAUDE_PARSER_PROMPT } from "./claudeParserPrompt.js";
 import { cleanParserCode, CUSTOM_PARSER_ENTRY, runCustomParser } from "./customParser.js";
+import { MerchantLabels, TagPill } from "./Labels.jsx";
 import { countLabel } from "./transactionData.js";
-import { normalizeParserName, saveCustomParser } from "./workspace.js";
+import { deleteParser, normalizeParserName, saveCustomParser } from "./workspace.js";
 
 function useCopyText(text, successMessage) {
   const [message, setMessage] = useState("");
@@ -26,9 +28,12 @@ function useCopyText(text, successMessage) {
   return { copy, details, input, message };
 }
 
-function ParserEditor({ parser, onSave, onCancel }) {
+function ParserEditor({ parser, taxonomy, onSave, onCancel }) {
   const [name, setName] = useState(parser?.name ?? "");
   const [code, setCode] = useState(parser?.code ?? "");
+  const [selection, setSelection] = useState({
+    categoryId: "", tagIds: parser?.tagIds ?? [], newLabels: { categories: [], tags: [] },
+  });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef(null);
@@ -49,7 +54,7 @@ function ParserEditor({ parser, onSave, onCancel }) {
       const source = cleanParserCode(code);
       if (!source) throw new Error("Paste the JavaScript function for this parser.");
       if (source !== parser?.code) await runCustomParser(source);
-      onSave(await saveCustomParser(parserName, source, parser));
+      onSave(await saveCustomParser(parserName, source, parser, selection));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -88,13 +93,21 @@ function ParserEditor({ parser, onSave, onCancel }) {
             placeholder="e.g. Main bank account" onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
+          <MerchantLabels kind="tags" taxonomy={taxonomy} selection={selection} onChange={setSelection} disabled={pending} />
+          <p className="field-hint">
+            {parser ? "Keep at least one tag. Choose which tags to use when importing a statement."
+              : "Choose at least one tag, or leave this empty to use the parser name as its first tag."}
+          </p>
+        </div>
+        <div className="field">
           <label htmlFor="custom-parser-code">Parser function</label>
           <textarea id="custom-parser-code" value={code} disabled={pending} rows={8} spellCheck={false}
             placeholder={`function ${CUSTOM_PARSER_ENTRY} {\n  // Read the statement and return its transactions.\n}`}
             aria-describedby="parser-code-hint" onChange={(event) => setCode(event.target.value)} />
           <p id="parser-code-hint" className="field-hint">
             Define <code>{CUSTOM_PARSER_ENTRY}</code>. Each page contains lines of <code>{"{ text, x, y }"}</code> items.
-            Return <code>{"{ currency, transactions }"}</code> or <code>null</code> if the layout does not match.
+            Return a list of transaction rows, or <code>null</code> if the layout does not match.
+            Use <code>{"{ transactions, issues }"}</code> to include parser warnings. Ledger defaults to INR.
             Transaction rows need <code>date</code> (YYYY-MM-DD), <code>description</code>, <code>amount</code> (e.g. "125.00"),
             and <code>direction</code> ("debit" or "credit"). Keep the printed <code>balance</code>, <code>time</code>,
             and <code>reference</code> when available. Return a stable <code>accountId</code> when the statement identifies the account.
@@ -113,47 +126,51 @@ function ParserEditor({ parser, onSave, onCancel }) {
   );
 }
 
-function ParserCard({ parser, count, editing, onEdit }) {
+function ParserCard({ parser, tags, count, editing, onEdit, onDelete }) {
   const source = useCopyText(parser.code, "Parser code copied.");
 
   return (
     <article className="saved-parser" aria-label={parser.name}>
       <div className="parser-summary">
-        <span className="heading-icon violet"><Braces size={19} /></span>
+        <span className="heading-icon violet"><Braces size={19} aria-hidden="true" /></span>
         <div>
           <h3>{parser.name}</h3>
-          {parser.code ? <code className="entry-point">{CUSTOM_PARSER_ENTRY}</code> : (
-            <p>Add a function to use this parser for new imports.</p>
-          )}
+          <a className="text-link parser-transaction-link" aria-label={`${parser.name} ${count}`}
+            href={`#transactions?parser=${encodeURIComponent(parser.id)}`}>
+            {count} <ChevronRight size={14} aria-hidden="true" />
+          </a>
         </div>
       </div>
-      <div className="parser-actions parser-card-actions">
-        <button type="button" className="button secondary" disabled={editing} onClick={onEdit}>
-          <Pencil size={15} /> Edit parser
+      <div className="row-actions parser-card-actions">
+        <button type="button" className="icon-button row-action" aria-label="Edit parser" title="Edit parser"
+          disabled={editing} onClick={onEdit}>
+          <Pencil size={16} aria-hidden="true" />
         </button>
-        {parser.code && (
-          <button type="button" className="button secondary" onClick={source.copy}><Copy size={15} /> Copy code</button>
-        )}
-        <a className="button secondary" aria-label={`${parser.name} ${count}`}
-          href={`#transactions?parser=${encodeURIComponent(parser.id)}`}>
-          {count} <ChevronRight size={15} />
-        </a>
+        <button type="button" className="icon-button row-action" aria-label="Copy code" title="Copy code" onClick={source.copy}>
+          <Copy size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-button row-action row-delete" aria-label="Delete parser" title="Delete parser"
+          disabled={editing} onClick={onDelete}>
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="tag-pills parser-tags" aria-label="Parser tags" role="group">
+        {tags.map((tag) => <TagPill key={tag.id} tag={tag} />)}
       </div>
       {source.message && <p className="field-hint parser-copy-status" role="status">{source.message}</p>}
-      {parser.code && (
-        <details className="parser-code" ref={source.details}>
-          <summary>View parser code</summary>
-          <div className="field">
-            <textarea ref={source.input} aria-label={`Parser source for ${parser.name}`} readOnly rows={8} value={parser.code} />
-          </div>
-        </details>
-      )}
+      <details className="parser-code" ref={source.details}>
+        <summary>View parser code</summary>
+        <div className="field">
+          <textarea ref={source.input} aria-label={`Parser source for ${parser.name}`} readOnly rows={8} value={parser.code} />
+        </div>
+      </details>
     </article>
   );
 }
 
-export default function ParserLibrary({ parsers, imports, onSave }) {
+export default function ParserLibrary({ parsers, imports, taxonomy, onSave }) {
   const [editor, setEditor] = useState(null);
+  const [deletion, setDeletion] = useState(null);
   const [message, setMessage] = useState("");
   const heading = useRef(null);
   const transactionCounts = new Map();
@@ -181,7 +198,8 @@ export default function ParserLibrary({ parsers, imports, onSave }) {
           <Plus size={16} /> Add parser
         </button>
       </div>
-      {editor && <ParserEditor parser={editor.parser} onCancel={closeEditor} onSave={({ workspace, parser }) => {
+      {editor && <ParserEditor parser={editor.parser} taxonomy={taxonomy}
+        onCancel={closeEditor} onSave={({ workspace, parser }) => {
         onSave(workspace);
         closeEditor();
         setMessage(`Saved parser “${parser.name}”.`);
@@ -192,7 +210,8 @@ export default function ParserLibrary({ parsers, imports, onSave }) {
           {parsers.map((parser) => (
             <li key={parser.id}>
               <ParserCard parser={parser} count={countLabel(transactionCounts.get(parser.id) ?? 0, "transaction")}
-                editing={Boolean(editor)} onEdit={() => openEditor(parser)} />
+                tags={taxonomy.tags.filter(({ id }) => parser.tagIds.includes(id))}
+                editing={Boolean(editor)} onEdit={() => openEditor(parser)} onDelete={() => setDeletion(parser)} />
             </li>
           ))}
         </ul>
@@ -203,6 +222,13 @@ export default function ParserLibrary({ parsers, imports, onSave }) {
           <p>Save a parser function to use it on your next statement.</p>
         </div>
       )}
+      {deletion && <ConfirmDelete title={`Delete parser “${deletion.name}”?`} action="Delete parser"
+        description="This removes the saved JavaScript function. Its tag and previously imported statements and transactions will be kept."
+        onConfirm={async () => {
+          onSave((await deleteParser(deletion)).workspace);
+          setMessage(`Deleted parser “${deletion.name}”.`);
+        }}
+        onClose={() => setDeletion(null)} />}
     </section>
   );
 }

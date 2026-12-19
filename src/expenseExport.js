@@ -1,15 +1,18 @@
-import { formatMoney, formatTransactionDate, getMerchantKey } from "./transactionData.js";
+import { formatMoney, formatTransactionDate, formatTransactionTime } from "./transactionData.js";
 
 export function getExpenseExportRows(rows, merchantsByKey, taxonomy) {
   const categories = new Map(taxonomy.categories.map(({ id, title }) => [id, title]));
-  return rows.map(({ key, expenseKey, assignment, ...row }) => ({
-    ...row,
-    merchant: merchantsByKey.get(getMerchantKey(row.description))?.name ?? row.description,
-    category: categories.get(assignment?.categoryId) ?? null,
-    tags: taxonomy.tags
-      .filter(({ id }) => assignment?.tagIds?.includes(id))
-      .map(({ name, color }) => ({ name, color })),
-  }));
+  return rows.map(({ categoryId, tagIds, ...row }) => {
+    const merchant = merchantsByKey.get(row.merchantId);
+    return {
+      ...row,
+      merchant: merchant?.details ? merchant.name : row.merchantAlias,
+      category: categories.get(categoryId) ?? null,
+      tags: taxonomy.tags
+        .filter(({ id }) => tagIds.includes(id))
+        .map(({ name, color }) => ({ name, color })),
+    };
+  });
 }
 
 function wrapText(context, text, width) {
@@ -37,7 +40,7 @@ function wrapText(context, text, width) {
   return lines;
 }
 
-export async function downloadExpensePdf(rows) {
+export async function downloadExpensePdf(rows, itemName = "expense") {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
   const width = pdf.internal.pageSize.getWidth();
@@ -58,7 +61,7 @@ export async function downloadExpensePdf(rows) {
     context.fillRect(0, 0, width, height);
     context.fillStyle = "#212439";
     context.font = "bold 20px system-ui, sans-serif";
-    context.fillText("Ledger · Selected expenses", margin, margin);
+    context.fillText(`Ledger · Selected ${itemName}s`, margin, margin);
     context.font = "11px system-ui, sans-serif";
     context.fillText(`${rows.length} selected · Page ${page}`, margin, margin + 18);
     y = margin + 46;
@@ -91,14 +94,17 @@ export async function downloadExpensePdf(rows) {
   startPage();
   for (const row of rows) {
     if (y > height - margin - 65) nextPage();
-    write(`${formatTransactionDate(row.date)}${row.time ? ` · ${row.time}` : ""}   −${formatMoney(row.amount, row.currency)}`, { bold: true });
-    write(row.merchant);
-    if (row.description !== row.merchant) write(`Description: ${row.description}`, { muted: true });
+    const sign = row.direction === "credit" ? "+" : "−";
+    const time = formatTransactionTime(row.time);
+    write(`${formatTransactionDate(row.date)}${time ? ` · ${time}` : ""}   ${sign}${formatMoney(row.amount, row.currency)}`, { bold: true });
+    write(row.title || row.merchant);
+    if (row.title) write(`Merchant: ${row.merchant}`, { muted: true });
+    if (row.description) write(`Description: ${row.description}`, { muted: true });
     if (row.category) write(`Category: ${row.category}`, { muted: true });
     if (row.tags.length) write(`Tags: ${row.tags.map(({ name }) => name).join(", ")}`, { muted: true });
     write(`Statement: ${row.sourceFile}   ·   Parser: ${row.parserName}${row.reference ? `   ·   Ref: ${row.reference}` : ""}`, { muted: true });
     y += 12;
   }
   finishPage();
-  pdf.save("expenses.pdf");
+  pdf.save(`${itemName}s.pdf`);
 }

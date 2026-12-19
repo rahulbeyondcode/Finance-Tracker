@@ -1,24 +1,34 @@
-import { getDistinctExpenses, getMerchantKey, hasLabels } from "./transactionData.js";
+import { reviewImport } from "./enrichment.js";
+import { normalizeHelperRecords, retainHelperRecords } from "./helperData.js";
+import { merchantDraft, uniqueAliases } from "./merchantData.js";
+import { getHistoryRows, getIncludedStatementRows, getPendingStatements, previewRowKey, reviewStatementImports } from "./statementHistory.js";
+import { getMerchantKey } from "./transactionData.js";
+import { editTransactionDetails } from "./transactionEdit.js";
 
-export const STORAGE_KEY = "ledger-statement-workspace-v1";
+export const STORAGE_KEY = "ledger-workspace-v2";
 
-export const EMPTY_WORKSPACE = { parsers: [], imports: [] };
+export const EMPTY_WORKSPACE = { parsers: [], imports: [], transactionHistory: [], merchants: [], categories: [], tags: [], helpers: [] };
+
+export function readWorkspaceSnapshot() {
+  return localStorage.getItem(STORAGE_KEY);
+}
 
 export function loadWorkspace() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === null) return EMPTY_WORKSPACE;
+    const saved = readWorkspaceSnapshot();
+    if (saved === null) return { ...EMPTY_WORKSPACE, parserTagVersion: 1 };
 
     const workspace = JSON.parse(saved);
-    if (!Array.isArray(workspace?.parsers) || !Array.isArray(workspace?.imports)) {
+    if (!Object.keys(EMPTY_WORKSPACE).every((key) => Array.isArray(workspace?.[key]))) {
       throw new Error("Invalid workspace data");
     }
-    // Keep the labels older workspaces showed before expenses had their own assignments.
-    if (!workspace.expenseAssignments && workspace.imports.length) {
-      const expenses = getDistinctExpenses(getWorkspaceStatements(workspace));
-      return { ...workspace, expenseAssignments: snapshotDefaults(expenses, workspace.merchantDetails) };
+    if (workspace.pendingImport && (
+      typeof workspace.pendingImport.revision !== "string" ||
+      !Array.isArray(workspace.pendingImport.statements)
+    )) {
+      throw new Error("Invalid pending import data");
     }
-    return workspace;
+    return workspace.parserTagVersion === 1 ? workspace : migrateParserTags(workspace);
   } catch {
     throw new Error("Saved workspace data could not be read from this browser.");
   }
@@ -32,32 +42,43 @@ export function normalizeParserName(name) {
   return normalized;
 }
 
-export function assertNewPdf(imports, fingerprint) {
-  if (imports.some((entry) => entry.fingerprint === fingerprint)) {
-    throw new Error("This PDF has already been imported.");
+function withWorkspaceLock(commit) {
+  return navigator.locks ? navigator.locks.request(STORAGE_KEY, commit) : commit();
+}
+
+function writeWorkspace(workspace, failureMessage) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+  } catch {
+    throw new Error(failureMessage);
   }
 }
 
 function updateWorkspace(update, failureMessage) {
-  function commit() {
+  return withWorkspaceLock(() => {
     const workspace = loadWorkspace();
     const result = update(workspace);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(result.workspace));
-    } catch {
-      throw new Error(failureMessage);
-    }
+    if (result.workspace !== workspace) writeWorkspace(result.workspace, failureMessage);
     return result;
-  }
+  });
+}
 
-  return navigator.locks ? navigator.locks.request(STORAGE_KEY, commit) : commit();
+export function replaceWorkspace(workspace, previousSnapshot) {
+  return withWorkspaceLock(() => {
+    if (readWorkspaceSnapshot() !== previousSnapshot) {
+      throw new Error("This workspace changed after you chose the backup. Cancel and choose the backup again.");
+    }
+    writeWorkspace(workspace, "The backup could not be restored. Browser storage may be disabled or full.");
+    return workspace;
+  });
 }
 
 function sameParser(a, b) {
-  return a && a.id === b.id && a.name === b.name && a.code === b.code;
+  return a && b && a.id === b.id && a.name === b.name && a.code === b.code &&
+    JSON.stringify(a.tagIds ?? []) === JSON.stringify(b.tagIds ?? []);
 }
 
-export async function saveCustomParser(name, code, original) {
+export async function saveCustomParser(name, code, original, selection) {
   return updateWorkspace((workspace) => {
     const normalized = normalizeParserName(name);
     const nameKey = normalized.toLowerCase();
@@ -70,78 +91,465 @@ export async function saveCustomParser(name, code, original) {
     )) {
       throw new Error("That parser name is already in use.");
     }
-    const parser = { id: original?.id ?? crypto.randomUUID(), name: normalized, code };
+    const tagIds = [...new Set(selection?.tagIds ?? current?.tagIds ?? [])];
+    const tags = [...workspace.tags];
+    const pendingTags = workspace.pendingImport?.labels?.tags ?? [];
+    if (!tagIds.length) {
+      if (original) throw new Error("Keep at least one tag on the parser.");
+      tagIds.push(getOrCreateParserTag(normalized, tags, pendingTags).id);
+    }
+    for (const draft of selection?.newLabels.tags ?? []) {
+      if (tagIds.includes(draft.id)) tags.push(buildLabel("tags", draft, [...tags, ...pendingTags]));
+    }
+    if (tagIds.some((id) => !tags.some((tag) => tag.id === id))) {
+      throw new Error("A selected tag is no longer available. Reopen the editor and choose again.");
+    }
+    const parser = { id: original?.id ?? crypto.randomUUID(), name: normalized, code, tagIds };
     const parsers = original
       ? workspace.parsers.map((entry) => entry.id === parser.id ? parser : entry)
       : [...workspace.parsers, parser];
-    return { workspace: { ...workspace, parsers }, parser };
+    return { workspace: withCommittedParserTags(workspace, parsers, tags), parser };
   }, "The parser could not be saved. Browser storage may be disabled or full.");
 }
 
-export async function saveImport(preview) {
+export async function deleteParser(original) {
   return updateWorkspace((workspace) => {
-    const parsers = workspace.parsers.filter(({ code }) => code);
-    if (parsers.length !== preview.parsers.length ||
-        !parsers.every((parser, index) => sameParser(parser, preview.parsers[index]))) {
-      throw new Error("The Parser Library changed after this preview. Preview the PDF again before saving.");
+    if (!sameParser(workspace.parsers.find(({ id }) => id === original.id), original)) {
+      throw new Error("This parser changed. Open its latest details before deleting it.");
     }
-    const { parser } = preview;
+    return { workspace: { ...workspace, parsers: workspace.parsers.filter(({ id }) => id !== original.id) } };
+  }, "The parser could not be deleted.");
+}
 
-    const { issues, ...statement } = preview.statement;
-    assertNewPdf(workspace.imports, statement.fingerprint);
-    if (issues.length || !statement.transactions.length) {
-      throw new Error("Only a complete statement can be saved.");
+export async function importHelperData(data, file) {
+  return updateWorkspace((workspace) => {
+    if (!/\.json$/i.test(file)) throw new Error("Choose a .json file.");
+    const records = normalizeHelperRecords(data, file);
+    const retained = retainHelperRecords(workspace.helpers, records);
+    const updated = retained.length ? { ...workspace, helpers: [...workspace.helpers, ...retained] } : workspace;
+    return { workspace: updated, retained: retained.length, duplicates: records.length - retained.length };
+  }, "The helper data could not be retained. Browser storage may be disabled or full.");
+}
+
+export async function deleteHelpers(ids) {
+  return updateWorkspace((workspace) => {
+    const selected = new Set(ids);
+    const helpers = workspace.helpers.filter(({ id }) => !selected.has(id));
+    const deleted = workspace.helpers.length - helpers.length;
+    if (!deleted) return { workspace, deleted };
+
+    function removeLinks(record) {
+      if (!record.helperIds?.some((id) => selected.has(id))) return record;
+      return { ...record, helperIds: record.helperIds.filter((id) => !selected.has(id)) };
     }
 
-    const updated = {
-      ...workspace,
-      expenseAssignments: { ...workspace.expenseAssignments },
-      imports: [
-        { ...statement, id: crypto.randomUUID(), parserId: parser.id, importedAt: new Date().toISOString() },
-        ...workspace.imports,
-      ],
+    const updated = refreshPendingReview(workspace);
+    const pending = updated.pendingImport;
+    if (pending?.edits) pending.edits = pending.edits.map(removeLinks);
+    if (pending?.enrichment) {
+      const { helperCount, decisions } = pending.enrichment;
+      const count = workspace.helpers.slice(0, helperCount).filter(({ id }) => !selected.has(id)).length;
+      if (count) {
+        pending.enrichment = {
+          ...pending.enrichment, helperCount: count,
+          decisions: Object.fromEntries(Object.entries(decisions ?? {}).filter(([, id]) => !selected.has(id))),
+        };
+      } else {
+        delete pending.enrichment;
+      }
+    }
+    return {
+      workspace: { ...updated, helpers, transactionHistory: workspace.transactionHistory.map(removeLinks) },
+      deleted,
     };
-    if (Object.values(workspace.merchantDetails ?? {}).some(hasLabels)) {
-      // Overlapping statements can add a new source for an expense already saved.
-      const existingKeys = new Set(getDistinctExpenses(getWorkspaceStatements(workspace)).map(({ expenseKey }) => expenseKey));
-      const newExpenses = getDistinctExpenses(getWorkspaceStatements(updated)).filter(({ expenseKey }) => !existingKeys.has(expenseKey));
-      Object.assign(updated.expenseAssignments, snapshotDefaults(newExpenses, workspace.merchantDetails));
+  }, "The selected helper records could not be deleted.");
+}
+
+export async function stageStatement({ parser, statement, rowTagNames, statementTagNames }, replaceId) {
+  return updateWorkspace((workspace) => {
+    const pending = workspace.pendingImport;
+    const staged = pending?.statements ?? [];
+    const matchingPreview = staged.find(({ fingerprint }) => fingerprint === statement.fingerprint);
+    if (matchingPreview && !replaceId) return { workspace, alreadyPending: true };
+    const archived = workspace.imports.find(({ fingerprint }) => fingerprint === statement.fingerprint);
+    if (!archived && !sameParser(workspace.parsers.find(({ id }) => id === parser?.id), parser)) {
+      throw new Error("This parser or saved statement changed while reading the PDF. Preview the PDF again.");
+    }
+    const labels = [];
+    let entry;
+    if (archived) {
+      entry = { id: archived.id, fingerprint: archived.fingerprint, replay: true };
+    } else {
+      const defaultTags = uniqueAliases(statementTagNames ?? []);
+      if (!defaultTags.length) {
+        throw new Error("Choose at least one tag for this statement.");
+      }
+      if (rowTagNames?.length !== statement.transactions.length) {
+        throw new Error("Every transaction needs at least one tag.");
+      }
+      const { tags } = getReviewTaxonomy(workspace);
+      const byName = new Map(tags.map((tag) => [getMerchantKey(tag.name), tag]));
+      function resolveTag(name) {
+        const key = getMerchantKey(name);
+        let tag = byName.get(key);
+        if (!tag) {
+          tag = buildLabel("tags", { name, color: DEFAULT_TAG_COLOR }, [...tags, ...labels]);
+          labels.push(tag);
+          byName.set(key, tag);
+        }
+        return tag.id;
+      }
+      const defaultTagIds = new Set(defaultTags.map(resolveTag));
+      const rowTags = rowTagNames.map((names) => {
+        const [accountTag, ...additionalTags] = uniqueAliases(names);
+        if (!accountTag) throw new Error("Every transaction needs at least one tag.");
+        const tagIds = additionalTags.map(resolveTag).filter((id) => !defaultTagIds.has(id));
+        return { accountTag, tagIds };
+      });
+      entry = {
+        ...statement, rowTags, id: crypto.randomUUID(), parserId: parser.id, sourceParserName: parser.name,
+        defaultTagIds: [...defaultTagIds],
+      };
+    }
+    let statements;
+    if (replaceId) {
+      if (matchingPreview?.id !== replaceId) {
+        throw new Error("This preview changed in another tab. Preview the PDF again to choose a parser.");
+      }
+      statements = staged.map((item) => item.id === replaceId ? entry : item);
+    } else {
+      statements = [...staged, entry];
     }
 
-    return { workspace: updated, parser };
+    const pendingImport = {
+      ...pending,
+      batchId: pending?.batchId ?? staged[0]?.id ?? crypto.randomUUID(),
+      revision: crypto.randomUUID(),
+      statements,
+    };
+    if (replaceId && pendingImport.excludedRowKeys) {
+      pendingImport.excludedRowKeys = pendingImport.excludedRowKeys.filter((key) => !key.startsWith(`${replaceId}:`));
+    }
+    if (labels.length) {
+      pendingImport.labels = {
+        categories: pending?.labels?.categories ?? [],
+        tags: [...(pending?.labels?.tags ?? []), ...labels],
+      };
+    }
+    return { workspace: { ...workspace, pendingImport }, statementId: entry.id };
+  }, "The preview could not be saved. Browser storage may be disabled or full.");
+}
+
+function readPendingImport(workspace, revision) {
+  const { pendingImport } = workspace;
+  if (!pendingImport?.statements.length || pendingImport.revision !== revision) {
+    throw new Error("The pending import changed in another tab. Review the latest preview and try again.");
+  }
+  return pendingImport;
+}
+
+export async function rejectImport(revision) {
+  return updateWorkspace((workspace) => {
+    readPendingImport(workspace, revision);
+    const { pendingImport, ...committed } = workspace;
+    return { workspace: committed };
+  }, "The pending import could not be rejected. Browser storage may be disabled.");
+}
+
+export async function setPreviewRowExcluded(revision, key, exclude) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows, enrichmentRows } = reviewImport(workspace);
+    if (![...rows, ...enrichmentRows].some((row) => previewRowKey(row) === key)) {
+      throw new Error("This row is no longer in the review.");
+    }
+    const excluded = new Set(pending.excludedRowKeys);
+    if (exclude) excluded.add(key);
+    else excluded.delete(key);
+    const pendingImport = { ...pending, revision: crypto.randomUUID(), excludedRowKeys: [...excluded] };
+    if (!excluded.size) delete pendingImport.excludedRowKeys;
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The row selection could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function resolveStatementConflict(revision, sourceId, decision) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows } = reviewStatementImports(workspace);
+    const row = rows.find(({ source }) => source.id === sourceId);
+    if (row?.outcome !== "conflict" || (
+      decision !== "separate" && !row.candidates.some(({ transactionId }) => transactionId === decision)
+    )) {
+      throw new Error("This match is no longer available. Review the latest preview and choose again.");
+    }
+    const pendingImport = {
+      ...pending,
+      revision: crypto.randomUUID(),
+      decisions: { ...pending.decisions, [sourceId]: decision },
+    };
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The resolution could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function resolveMerchantMatch(revision, sourceId, decision) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows } = reviewStatementImports(workspace);
+    const row = rows.find(({ source }) => source.id === sourceId);
+    const allowed = row?.merchantBlocker === "alias-conflict"
+      ? row.merchantCandidates.includes(decision)
+      : decision === "new" || workspace.merchants.some(({ id }) => id === decision);
+    if (!row?.merchantBlocker || !allowed) {
+      throw new Error("This merchant match changed. Review the latest preview and choose again.");
+    }
+    const pendingImport = {
+      ...pending,
+      revision: crypto.randomUUID(),
+      merchantDecisions: { ...pending.merchantDecisions, [sourceId]: decision },
+    };
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The merchant decision could not be saved.");
+}
+
+export async function enrichImport(revision) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    if (!workspace.helpers.length) throw new Error("Import helper data before enriching transactions.");
+    const pendingImport = {
+      ...pending,
+      revision: crypto.randomUUID(),
+      enrichment: { id: crypto.randomUUID(), decisions: pending.enrichment?.decisions, helperCount: workspace.helpers.length },
+    };
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The enrichment review could not be saved.");
+}
+
+export async function resolveHelperMatch(revision, transactionId, decision) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows, enrichmentRows } = reviewImport(workspace);
+    const row = [...rows, ...enrichmentRows].find((item) =>
+      item.transactionId === transactionId && item.enrichmentStatus === "conflict",
+    );
+    if (!row || (decision !== "skip" && !row.helperCandidates.some(({ id }) => id === decision))) {
+      throw new Error("The helper match changed. Review the latest preview and choose again.");
+    }
+    const pendingImport = {
+      ...pending,
+      revision: crypto.randomUUID(),
+      enrichment: { ...pending.enrichment, decisions: { ...pending.enrichment.decisions, [transactionId]: decision } },
+    };
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The helper decision could not be saved.");
+}
+
+export async function saveImport(revision) {
+  return updateWorkspace((workspace) => {
+    readPendingImport(workspace, revision);
+    const { pendingImport, ...committed } = workspace;
+    const { rows, enrichmentRows, transactionHistory, merchants } = reviewImport(workspace);
+    if (rows.some(({ outcome, merchantBlocker }) => outcome === "conflict" || merchantBlocker)) {
+      throw new Error("Resolve all statement conflicts and merchant matches before saving.");
+    }
+    if ([...rows, ...enrichmentRows].some(({ enrichmentStatus }) => enrichmentStatus === "conflict")) {
+      throw new Error("Resolve all helper matches before saving.");
+    }
+    const importedAt = new Date().toISOString();
+    const archived = new Set(workspace.imports.map(({ fingerprint }) => fingerprint));
+    const excluded = new Set(pendingImport.excludedRowKeys);
+    const imports = getPendingStatements(workspace).filter(({ fingerprint }) => !archived.has(fingerprint)).flatMap(({ issues, ...statement }) => {
+      if (issues.length || !statement.transactions.length) {
+        throw new Error("Only complete statements can be saved.");
+      }
+      // Keep source positions stable for saved transactions and skip the same rows on replay.
+      const excludedRowIndexes = new Set(statement.excludedRowIndexes);
+      for (const { index } of getIncludedStatementRows(statement)) {
+        if (excluded.has(`${statement.id}:${index}`)) excludedRowIndexes.add(index);
+      }
+      if (excludedRowIndexes.size === statement.transactions.length) return [];
+      const decisions = Object.fromEntries(Object.entries(pendingImport.decisions ?? {})
+        .filter(([sourceId]) => sourceId.startsWith(`${statement.id}:`) && !excluded.has(sourceId)));
+      const merchantDecisions = Object.fromEntries(Object.entries(pendingImport.merchantDecisions ?? {})
+        .filter(([sourceId]) => sourceId.startsWith(`${statement.id}:`) && !excluded.has(sourceId)));
+      return [{
+        ...statement, importedAt,
+        ...(excludedRowIndexes.size && { excludedRowIndexes: [...excludedRowIndexes] }),
+        ...(Object.keys(decisions).length && { reconciliationDecisions: decisions }),
+        ...(Object.keys(merchantDecisions).length && { merchantDecisions }),
+      }];
+    }).reverse();
+
+    const taxonomy = pendingImport.labels
+      ? labelsForSave(workspace, { categoryId: "", tagIds: [], newLabels: pendingImport.labels })
+      : {};
+    return {
+      workspace: { ...committed, ...taxonomy, merchants, transactionHistory, imports: [...imports, ...workspace.imports] },
+      rows, enrichmentRows,
+    };
   }, "The import could not be saved. Browser storage may be disabled or full.");
 }
 
 export async function deleteAllStatements() {
   return updateWorkspace((workspace) => {
-    const updated = { ...workspace, imports: [], expenseAssignments: {} };
-    delete updated.hiddenExpenseKeys;
-    return { workspace: updated };
+    const updated = refreshPendingReview(workspace);
+    // A replay in the open review must still have its source if the archive is cleared before saving it.
+    if (updated.pendingImport) updated.pendingImport.statements = getPendingStatements(workspace);
+    return { workspace: { ...updated, imports: [], transactionHistory: [] } };
   }, "The statements could not be deleted. Browser storage may be disabled or full.");
 }
 
-export function hideExpense(key) {
-  return hideExpenses([key]);
+export async function deleteStatement(id) {
+  return updateWorkspace((workspace) => {
+    const imports = workspace.imports.filter((statement) => statement.id !== id);
+    if (imports.length === workspace.imports.length) return { workspace };
+    const prefix = `${id}:`;
+    const transactionHistory = workspace.transactionHistory.flatMap((transaction) => {
+      const sourceIds = transaction.sourceIds.filter((sourceId) => !sourceId.startsWith(prefix));
+      if (!sourceIds.length) return [];
+      return sourceIds.length === transaction.sourceIds.length ? [transaction] : [{ ...transaction, sourceIds }];
+    });
+
+    const updated = refreshPendingReview(workspace);
+    const pending = updated.pendingImport;
+    if (pending) {
+      const removed = new Set(workspace.transactionHistory.map((transaction) => transaction.id));
+      for (const transaction of transactionHistory) removed.delete(transaction.id);
+      const keepSource = (sourceId) => !sourceId.startsWith(prefix);
+      pending.statements = pending.statements.filter((statement) => statement.id !== id);
+      if (pending.decisions) pending.decisions = Object.fromEntries(
+        Object.entries(pending.decisions).filter(([sourceId, target]) => keepSource(sourceId) && !removed.has(target)),
+      );
+      if (pending.merchantDecisions) pending.merchantDecisions = Object.fromEntries(
+        Object.entries(pending.merchantDecisions).filter(([sourceId]) => keepSource(sourceId)),
+      );
+      if (pending.edits) pending.edits = pending.edits.filter(({ key }) =>
+        keepSource(key) && !removed.has(key.replace(/^enrichment:/, "")),
+      );
+      if (pending.excludedRowKeys) pending.excludedRowKeys = pending.excludedRowKeys.filter((key) =>
+        keepSource(key) && !removed.has(key.replace(/^enrichment:/, "")),
+      );
+      if (pending.enrichment?.decisions) pending.enrichment = {
+        ...pending.enrichment,
+        decisions: Object.fromEntries(Object.entries(pending.enrichment.decisions).filter(([target]) => !removed.has(target))),
+      };
+      if (!pending.statements.length) delete updated.pendingImport;
+    }
+    return { workspace: { ...updated, imports, transactionHistory } };
+  }, "The selected statement could not be deleted.");
 }
 
 export async function hideExpenses(keys) {
   return updateWorkspace((workspace) => {
-    const hidden = new Set([...(workspace.hiddenExpenseKeys ?? []), ...keys]);
-    return { workspace: { ...workspace, hiddenExpenseKeys: [...hidden] } };
+    const selected = new Set(keys);
+    const transactionHistory = workspace.transactionHistory.map((transaction) =>
+      selected.has(transaction.id) ? { ...transaction, deleted: true } : transaction,
+    );
+    return { workspace: { ...refreshPendingReview(workspace), transactionHistory } };
   }, "The selected expenses could not be deleted. Browser storage may be disabled or full.");
 }
 
-export async function deleteMerchant(key) {
+export async function setTransactionEnriched(keys, enriched) {
   return updateWorkspace((workspace) => {
-    const details = { ...workspace.merchantDetails };
-    delete details[key];
-    const hidden = new Set(workspace.hiddenMerchantKeys);
-    hidden.add(key);
-    return { workspace: { ...workspace, merchantDetails: details, hiddenMerchantKeys: [...hidden] } };
-  }, "The merchant could not be deleted. Browser storage may be disabled or full.");
+    const selected = new Set(keys);
+    let changed = 0;
+    const transactionHistory = workspace.transactionHistory.map((record) => {
+      if (!selected.has(record.id) || record.deleted || record.enriched === enriched) return record;
+      changed += 1;
+      return { ...record, enriched };
+    });
+    return changed
+      ? { workspace: { ...refreshPendingReview(workspace), transactionHistory }, changed }
+      : { workspace, changed };
+  }, "The enrichment status could not be saved.");
+}
+
+function refreshPendingReview(workspace) {
+  return workspace.pendingImport
+    ? { ...workspace, pendingImport: { ...workspace.pendingImport, revision: crypto.randomUUID() } }
+    : workspace;
 }
 
 export const DEFAULT_TAG_COLOR = "#6043cd";
+
+function labelNameKey(name) {
+  return name.normalize("NFKC").toLowerCase();
+}
+
+function getOrCreateParserTag(name, tags, pendingTags, id) {
+  const matchesName = (tag) => labelNameKey(tag.name) === labelNameKey(name);
+  const existing = tags.find(matchesName);
+  if (existing) return existing;
+  const tag = pendingTags.find(matchesName) ?? buildLabel("tags", { id, name, color: DEFAULT_TAG_COLOR }, tags);
+  tags.push(tag);
+  return tag;
+}
+
+function withCommittedParserTags(workspace, parsers, tags) {
+  const updated = { ...workspace, parsers, tags };
+  if (updated.pendingImport?.labels) {
+    const { pendingImport } = updated;
+    const savedIds = new Set(tags.map(({ id }) => id));
+    updated.pendingImport = {
+      ...pendingImport, labels: { ...pendingImport.labels, tags: pendingImport.labels.tags.filter(({ id }) => !savedIds.has(id)) },
+    };
+  }
+  return updated;
+}
+
+function migrateParserTags(workspace) {
+  const legacyTags = new Map();
+  const pendingTags = workspace.pendingImport?.labels?.tags ?? [];
+  const tags = workspace.tags.map(({ parserId, parserName, ...tag }) => {
+    if (parserId) legacyTags.set(parserId, tag.id);
+    return { ...tag, name: parserName ?? tag.name };
+  });
+  function legacyTagId(parserId, name) {
+    if (!legacyTags.has(parserId)) {
+      const tag = getOrCreateParserTag(name || "Statement", tags, pendingTags, `parser:${parserId}`);
+      legacyTags.set(parserId, tag.id);
+    }
+    return legacyTags.get(parserId);
+  }
+  const parsers = workspace.parsers.map((parser) => ({
+    ...parser, tagIds: [...new Set([legacyTagId(parser.id, parser.name), ...(parser.tagIds ?? [])])],
+  }));
+  const tagsByStatement = new Map();
+  function migrateStatement(statement) {
+    if (statement.replay) return statement;
+    const tagId = legacyTagId(statement.parserId, statement.sourceParserName);
+    tagsByStatement.set(statement.id, tagId);
+    return { ...statement, defaultTagIds: [...new Set([tagId, ...(statement.defaultTagIds ?? [])])] };
+  }
+
+  const imports = workspace.imports.map(migrateStatement);
+  const pendingImport = workspace.pendingImport && {
+    ...workspace.pendingImport, statements: workspace.pendingImport.statements.map(migrateStatement),
+  };
+  function addLegacyTags(tagIds, sourceIds) {
+    const sourceTagIds = sourceIds.map((id) => tagsByStatement.get(id.slice(0, id.lastIndexOf(":")))).filter(Boolean);
+    return [...new Set([...sourceTagIds, ...tagIds])];
+  }
+  const transactionHistory = workspace.transactionHistory.map((transaction) => ({
+    ...transaction, tagIds: addLegacyTags(transaction.tagIds, transaction.sourceIds),
+  }));
+  const updated = withCommittedParserTags({
+    ...workspace, parserTagVersion: 1, imports, transactionHistory, ...(pendingImport && { pendingImport }),
+  }, parsers, tags);
+  if (pendingImport?.edits?.length && pendingImport.statements.length) {
+    const review = reviewStatementImports(updated);
+    const transactions = new Map(review.transactionHistory.map(({ id, sourceIds }) => [id, sourceIds]));
+    const rowSources = new Map(review.rows.map(({ source, transactionId }) => [source.id, transactions.get(transactionId)]));
+    updated.pendingImport.edits = pendingImport.edits.map((edit) => {
+      if (!edit.details.tagIds) return edit;
+      const sourceIds = rowSources.get(edit.key) ?? transactions.get(edit.key.replace(/^enrichment:/, "")) ?? [edit.key];
+      return edit.details.tagIds
+        ? { ...edit, details: { ...edit.details, tagIds: addLegacyTags(edit.details.tagIds, sourceIds) } }
+        : edit;
+    });
+  }
+  return updated;
+}
+
 export const labelKinds = {
   categories: { singular: "category", field: "title" },
   tags: { singular: "tag", field: "name" },
@@ -151,8 +559,9 @@ export function buildLabel(kind, draft, labels) {
   const { singular, field } = labelKinds[kind];
   const name = (draft[field] ?? "").trim();
   if (!name) throw new Error(`Enter a ${singular} ${field}.`);
-  const nameKey = name.normalize("NFKC").toLowerCase();
-  if (labels.some((label) => label.id !== draft.id && label[field].normalize("NFKC").toLowerCase() === nameKey)) {
+  const nameKey = labelNameKey(name);
+  const keepsName = labels.some((label) => label.id === draft.id && labelNameKey(label[field]) === nameKey);
+  if (!keepsName && labels.some((label) => labelNameKey(label[field]) === nameKey)) {
     throw new Error(`That ${singular} ${field} is already in use.`);
   }
   const id = draft.id ?? crypto.randomUUID();
@@ -166,7 +575,8 @@ export function buildLabel(kind, draft, labels) {
 export async function saveLabel(kind, draft, original) {
   return updateWorkspace((workspace) => {
     const labels = workspace[kind] ?? [];
-    if (original && JSON.stringify(labels.find(({ id }) => id === original.id)) !== JSON.stringify(original)) {
+    const current = original && labels.find(({ id }) => id === original.id);
+    if (original && JSON.stringify(current) !== JSON.stringify(original)) {
       throw new Error("This entry changed in another tab. Reopen the editor.");
     }
     const label = buildLabel(kind, draft, labels);
@@ -177,24 +587,51 @@ export async function saveLabel(kind, draft, original) {
 
 export async function deleteLabel(kind, labelId) {
   return updateWorkspace((workspace) => {
-    function removeAssignment(details) {
-      return Object.fromEntries(Object.entries(details ?? {}).map(([key, record]) => {
-        if (kind === "categories" && record.categoryId === labelId) {
-          return [key, { ...record, categoryId: "" }];
-        }
-        if (kind === "tags" && record.tagIds?.includes(labelId)) {
-          return [key, { ...record, tagIds: record.tagIds.filter((id) => id !== labelId) }];
-        }
-        return [key, record];
-      }));
+    if (kind === "tags" && workspace.parsers.some(({ tagIds }) => tagIds.includes(labelId))) {
+      throw new Error("Remove this tag from every parser that uses it before deleting it.");
+    }
+    function removeAssignment(record) {
+      return kind === "categories"
+        ? { ...record, categoryId: record.categoryId === labelId ? "" : record.categoryId }
+        : { ...record, tagIds: (record.tagIds ?? []).filter((id) => id !== labelId) };
     }
     const labels = (workspace[kind] ?? []).filter(({ id }) => id !== labelId);
+    let updated = workspace;
+    if (kind === "tags") {
+      function removeRowTags(statement) {
+        const { rowTags, defaultTagIds } = statement;
+        const hasRowTag = rowTags?.some(({ tagIds }) => tagIds?.includes(labelId));
+        const hasDefaultTag = defaultTagIds?.includes(labelId);
+        if (!hasRowTag && !hasDefaultTag) return statement;
+        return {
+          ...statement,
+          ...(hasRowTag && { rowTags: rowTags.map(removeAssignment) }),
+          ...(hasDefaultTag && { defaultTagIds: defaultTagIds.filter((id) => id !== labelId) }),
+        };
+      }
+      updated = {
+        ...refreshPendingReview(workspace),
+        imports: workspace.imports.map(removeRowTags),
+      };
+      if (updated.pendingImport) {
+        const pending = updated.pendingImport;
+        pending.statements = pending.statements.map(removeRowTags);
+        if (pending.edits) pending.edits = pending.edits.map((edit) => ({
+          ...edit,
+          ...(edit.details.tagIds && { details: removeAssignment(edit.details) }),
+          ...(edit.tagChanges && { tagChanges: {
+            addedIds: edit.tagChanges.addedIds.filter((id) => id !== labelId),
+            removedIds: edit.tagChanges.removedIds.filter((id) => id !== labelId),
+          } }),
+        }));
+      }
+    }
     return {
       workspace: {
-        ...workspace,
+        ...updated,
         [kind]: labels,
-        merchantDetails: removeAssignment(workspace.merchantDetails),
-        expenseAssignments: removeAssignment(workspace.expenseAssignments),
+        merchants: workspace.merchants.map(removeAssignment),
+        transactionHistory: workspace.transactionHistory.map(removeAssignment),
       },
     };
   }, "The entry could not be deleted. Browser storage may be disabled or full.");
@@ -208,8 +645,12 @@ function appendLabels(kind, saved, drafts) {
   return labels;
 }
 
-function labelsOf(details) {
-  return { categoryId: details?.categoryId ?? "", tagIds: details?.tagIds ?? [] };
+export function getReviewTaxonomy(workspace) {
+  const labels = workspace.pendingImport?.labels;
+  return {
+    categories: [...workspace.categories, ...(labels?.categories ?? [])],
+    tags: [...workspace.tags, ...(labels?.tags ?? [])],
+  };
 }
 
 function labelsForSave(workspace, { categoryId, tagIds, newLabels }) {
@@ -222,120 +663,240 @@ function labelsForSave(workspace, { categoryId, tagIds, newLabels }) {
   return { categories, tags };
 }
 
-function writeExpenseAssignment(assignments, key, assignment) {
-  if (hasLabels(assignment)) assignments[key] = assignment;
-  else delete assignments[key];
-}
-
 export async function saveExpenseLabels(keys, kind, selection) {
   return updateWorkspace((workspace) => {
-    const available = new Set(getDistinctExpenses(getWorkspaceStatements(workspace), workspace.hiddenExpenseKeys)
-      .map(({ expenseKey }) => expenseKey));
+    const available = new Set(workspace.transactionHistory.filter(({ deleted }) => !deleted).map(({ id }) => id));
     if (keys.some((key) => !available.has(key))) {
       throw new Error("Some selected expenses are no longer available. Select the expenses again.");
     }
 
     const taxonomy = selection ? labelsForSave(workspace, selection) : {};
-    const assignments = { ...workspace.expenseAssignments };
-    for (const key of keys) {
-      const previous = labelsOf(assignments[key]);
-      const assignment = kind === "categories"
-        ? { ...previous, categoryId: selection?.categoryId ?? "" }
-        : { ...previous, tagIds: selection ? [...new Set([...previous.tagIds, ...selection.tagIds])] : [] };
-      writeExpenseAssignment(assignments, key, assignment);
-    }
-    return { workspace: { ...workspace, ...taxonomy, expenseAssignments: assignments } };
+    const selected = new Set(keys);
+    const transactionHistory = workspace.transactionHistory.map((transaction) => {
+      if (!selected.has(transaction.id)) return transaction;
+      if (kind === "categories") return { ...transaction, enriched: true, categoryId: selection?.categoryId ?? "" };
+      const tagIds = selection ? [...new Set([...transaction.tagIds, ...selection.tagIds])] : [];
+      return { ...transaction, enriched: true, tagIds };
+    });
+    return { workspace: { ...workspace, ...taxonomy, transactionHistory } };
   }, "The selected expenses could not be updated. Browser storage may be disabled or full.");
 }
 
-function snapshotDefaults(expenses, merchantDetails = {}) {
-  return Object.fromEntries(expenses.flatMap(({ expenseKey, description }) => {
-    const key = getMerchantKey(description);
-    const defaults = Object.hasOwn(merchantDetails, key) ? merchantDetails[key] : null;
-    return hasLabels(defaults) ? [[expenseKey, labelsOf(defaults)]] : [];
-  }));
+function buildMerchant(original, draft, otherMerchants) {
+  const { nickname, defaultTitle, defaultDescription, categoryId, tagIds } = draft;
+  const aliases = uniqueAliases(draft.aliases).filter((alias) => getMerchantKey(alias) !== getMerchantKey(original.name));
+  const keys = new Set([original.name, ...aliases].map(getMerchantKey));
+  for (const merchant of otherMerchants) {
+    const collision = [merchant.name, ...merchant.aliases].find((alias) => keys.has(getMerchantKey(alias)));
+    if (collision) throw new Error(`“${collision}” already identifies ${merchant.name}. Use Merge Merchants if they are the same merchant.`);
+  }
+  const fieldNames = new Set(["merchant", "nickname", "default title", "default description", "aliases", "category", "tags"]);
+  const fields = draft.fields.map(({ name, value }) => {
+    const label = name.trim();
+    const key = getMerchantKey(label);
+    if (!key || fieldNames.has(key)) throw new Error("Give each custom field a unique name that isn’t already used by the form.");
+    fieldNames.add(key);
+    return { name: label, value: value.trim() };
+  });
+  return {
+    id: original.id, name: original.name, nickname: nickname.trim(), aliases, fields,
+    defaultTitle: defaultTitle.trim(), defaultDescription: defaultDescription.trim(), categoryId, tagIds,
+  };
 }
 
-function merchantProfile(details, defaultTitle) {
-  return { title: details?.title ?? defaultTitle, nickname: details?.nickname ?? "", fields: details?.fields ?? [] };
+function storeMerchantProfile(workspace, original, draft) {
+  const { merchants } = workspace;
+  const profile = buildMerchant(original, draft, merchants.filter(({ id }) => id !== original.id));
+  const updated = merchants.some(({ id }) => id === profile.id)
+    ? merchants.map((merchant) => merchant.id === profile.id ? profile : merchant)
+    : [...merchants, profile];
+  return { ...refreshPendingReview(workspace), merchants: updated };
 }
 
-export async function saveMerchantDetails(initial, { title, nickname, fields, categoryId, tagIds, newLabels }, expense) {
+export async function saveMerchantDetails(original, draft) {
   return updateWorkspace((workspace) => {
-    const { key, details: original } = initial;
-    const details = workspace.merchantDetails ?? {};
-    const current = Object.hasOwn(details, key) ? details[key] : null;
-
-    const name = title.trim();
-    if (!name) throw new Error("Enter a merchant title.");
-
-    const fieldNames = new Set(["title", "nickname"]);
-    const newReservedNames = new Set(["category", "tags"]);
-    const previousNames = new Set((original?.fields ?? []).map(({ name }) => name.normalize("NFKC").trim().toLowerCase()));
-    const customFields = fields.map(({ name, value }) => {
-      const label = name.trim();
-      if (!label) throw new Error("Enter a name for every custom field.");
-      const fieldKey = label.normalize("NFKC").toLowerCase();
-      if (fieldNames.has(fieldKey) || (newReservedNames.has(fieldKey) && !previousNames.has(fieldKey))) {
-        throw new Error("Use a different name for each field. Title, Nickname, Category and Tags are reserved.");
-      }
-      fieldNames.add(fieldKey);
-      return { name: label, value: value.trim() };
-    });
-
-    const taxonomy = labelsForSave(workspace, { categoryId, tagIds, newLabels });
-    const profile = { title: name, nickname: nickname.trim(), fields: customFields };
-    const originalProfile = merchantProfile(original, initial.title);
-    const updateProfile = !expense || JSON.stringify(profile) !== JSON.stringify(originalProfile);
-    const updated = { ...workspace, ...taxonomy };
-
-    if (expense) {
-      const { expenseKey } = expense;
-      const exists = getDistinctExpenses(getWorkspaceStatements(workspace), workspace.hiddenExpenseKeys)
-        .some((row) => row.expenseKey === expenseKey);
-      if (!exists) throw new Error("This expense is no longer available.");
-
-      const assignments = { ...workspace.expenseAssignments };
-      if (JSON.stringify(labelsOf(assignments[expenseKey])) !== JSON.stringify(labelsOf(expense.assignment))) {
-        throw new Error("This expense changed in another tab. Reopen the editor to see its latest labels.");
-      }
-      writeExpenseAssignment(assignments, expenseKey, { categoryId, tagIds });
-      updated.expenseAssignments = assignments;
+    const current = workspace.merchants.find(({ id }) => id === original.id);
+    if (JSON.stringify(current) !== JSON.stringify(original)) {
+      throw new Error("This merchant changed. Reopen the editor to see the latest details.");
     }
-
-    if (updateProfile) {
-      const currentValue = expense ? merchantProfile(current, initial.title) : current;
-      const originalValue = expense ? originalProfile : original;
-      if (JSON.stringify(currentValue) !== JSON.stringify(originalValue)) {
-        throw new Error("This merchant changed in another tab. Reopen the editor to see the latest details.");
-      }
-      const defaults = expense ? labelsOf(current) : { categoryId, tagIds };
-      updated.merchantDetails = { ...details, [key]: { ...profile, ...defaults } };
-      if (workspace.hiddenMerchantKeys) {
-        updated.hiddenMerchantKeys = workspace.hiddenMerchantKeys.filter((entry) => entry !== key);
-      }
-    }
-    return { workspace: updated };
+    const taxonomy = labelsForSave(workspace, draft);
+    return { workspace: { ...storeMerchantProfile(workspace, current, draft), ...taxonomy } };
   }, "The merchant could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function savePreviewMerchant(revision, key, original, draft) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows, enrichmentRows, merchants, transactionHistory } = reviewImport(workspace);
+    const row = [...rows, ...enrichmentRows].find((candidate) => previewRowKey(candidate) === key);
+    const transaction = row && transactionHistory.find(({ id }) => id === row.transactionId);
+    const current = transaction && merchants.find(({ id }) => id === transaction.merchantId);
+    if (!current || row.excluded || row.merchantBlocker || JSON.stringify(current) !== JSON.stringify(original)) {
+      throw new Error("This merchant match changed. Reopen the transaction to see the latest details.");
+    }
+    const taxonomy = labelsForSave(getReviewTaxonomy(workspace), draft);
+    const updated = storeMerchantProfile(workspace, current, draft);
+    if (pending.labels) {
+      // Only labels used by the saved profile leave the pending import.
+      const categories = pending.labels.categories.filter(({ id }) => id !== draft.categoryId);
+      const tags = pending.labels.tags.filter(({ id }) => !draft.tagIds.includes(id));
+      const pendingCategoryIds = new Set(categories.map(({ id }) => id));
+      const pendingTagIds = new Set(tags.map(({ id }) => id));
+      taxonomy.categories = taxonomy.categories.filter(({ id }) => !pendingCategoryIds.has(id));
+      taxonomy.tags = taxonomy.tags.filter(({ id }) => !pendingTagIds.has(id));
+      updated.pendingImport.labels = { categories, tags };
+    }
+    return { workspace: { ...updated, ...taxonomy } };
+  }, "The merchant could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function linkPreviewMerchant(revision, key, targetId) {
+  return updateWorkspace((workspace) => {
+    readPendingImport(workspace, revision);
+    const { rows } = reviewStatementImports(workspace);
+    const row = rows.find((candidate) => previewRowKey(candidate) === key);
+    const target = workspace.merchants.find(({ id }) => id === targetId);
+    if (row?.outcome !== "new" || row.merchantBlocker || !target) {
+      throw new Error("This merchant link changed. Reopen the transaction and try again.");
+    }
+    const draft = merchantDraft(target);
+    return {
+      workspace: storeMerchantProfile(workspace, target, {
+        ...draft, aliases: [...draft.aliases, row.source.merchantAlias],
+      }),
+    };
+  }, "The merchant link could not be saved.");
+}
+
+export async function deleteMerchant(original) {
+  return updateWorkspace((workspace) => {
+    const current = workspace.merchants.find(({ id }) => id === original.id);
+    if (JSON.stringify(current) !== JSON.stringify(original)) {
+      throw new Error("This merchant changed. Open its latest details before deleting it.");
+    }
+    const updated = refreshPendingReview(workspace);
+    if (updated.pendingImport?.merchantDecisions) updated.pendingImport.merchantDecisions = Object.fromEntries(
+      Object.entries(updated.pendingImport.merchantDecisions).filter(([, merchantId]) => merchantId !== original.id),
+    );
+    const transactionHistory = workspace.transactionHistory.map((transaction) =>
+      transaction.merchantId === original.id ? { ...transaction, merchantId: null } : transaction,
+    );
+    return {
+      workspace: { ...updated, merchants: workspace.merchants.filter(({ id }) => id !== original.id), transactionHistory },
+    };
+  }, "The merchant could not be deleted.");
+}
+
+export async function mergeMerchants(primary, sources, draft) {
+  return updateWorkspace((workspace) => {
+    const all = [primary, ...sources];
+    const selected = new Set(all.map(({ id }) => id));
+    if (!sources.length || selected.size !== all.length || all.some((original) => {
+      const current = workspace.merchants.find(({ id }) => id === original.id);
+      return JSON.stringify(current) !== JSON.stringify(original);
+    })) {
+      throw new Error("The selected merchants changed. Start the merge again with the latest merchant details.");
+    }
+    const taxonomy = labelsForSave(workspace, draft);
+    const other = workspace.merchants.filter(({ id }) => !selected.has(id));
+    const aliases = [...primary.aliases, ...sources.flatMap(({ name, aliases }) => [name, ...aliases]), ...draft.aliases];
+    const profile = buildMerchant(primary, { ...draft, aliases }, other);
+    const transactionHistory = workspace.transactionHistory.map((transaction) =>
+      selected.has(transaction.merchantId) ? { ...transaction, merchantId: primary.id } : transaction,
+    );
+    const updated = refreshPendingReview(workspace);
+    if (updated.pendingImport?.merchantDecisions) {
+      updated.pendingImport.merchantDecisions = Object.fromEntries(Object.entries(updated.pendingImport.merchantDecisions)
+        .map(([sourceId, decision]) => [sourceId, selected.has(decision) ? primary.id : decision]));
+    }
+    return { workspace: { ...updated, ...taxonomy, transactionHistory, merchants: [...other, profile] } };
+  }, "The merchant merge could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function saveExpense(original, draft) {
+  return updateWorkspace((workspace) => {
+    const current = workspace.transactionHistory.find(({ id, deleted }) => id === original.id && !deleted);
+    const display = current && getHistoryRows({ ...workspace, transactionHistory: [current] })[0];
+    if (!display || ["date", "amount", "direction", "currency", "time", "title", "description",
+      "categoryId", "tagIds", "enriched", "timeSource"].some(
+      (field) => JSON.stringify(display[field]) !== JSON.stringify(original[field]),
+    )) {
+      throw new Error("This expense changed. Reopen it to see the latest details.");
+    }
+    const taxonomy = labelsForSave(workspace, draft);
+    const details = editTransactionDetails(display, current.corrections, draft);
+    const expense = { ...current, ...details };
+    const transactionHistory = workspace.transactionHistory.map((record) => record.id === expense.id ? expense : record);
+    return { workspace: { ...workspace, ...taxonomy, transactionHistory } };
+  }, "The expense could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function savePreviewEdit(revision, key, draft) {
+  return updateWorkspace((workspace) => {
+    const pending = readPendingImport(workspace, revision);
+    const { rows, enrichmentRows, transactionHistory } = reviewImport(workspace);
+    const row = [...rows, ...enrichmentRows].find((item) => previewRowKey(item) === key);
+    if (!row || row.excluded) throw new Error("This row is no longer in the review.");
+    const transaction = transactionHistory.find(({ id }) => id === row.transactionId);
+    const corrections = transaction?.corrections ?? row.edit?.corrections;
+    const { title, description, categoryId, tagIds, ...details } = editTransactionDetails(
+      { ...(row.transactionFacts ?? row.source.row), ...corrections }, corrections, draft,
+    );
+    const taxonomy = labelsForSave(getReviewTaxonomy(workspace), draft);
+    const previous = pending.edits?.find((edit) => edit.key === key);
+    const current = transaction ?? row.edit ?? {};
+    // Store row-level overrides instead of taking a copy of the merchant defaults.
+    for (const [field, value] of Object.entries({ title, description, categoryId })) {
+      if (Object.hasOwn(previous?.details ?? {}, field) || value !== (current[field] ?? "")) details[field] = value;
+    }
+    const previousTags = current.tagIds ?? row.source.tagIds;
+    const addedTags = new Set(previous?.tagChanges?.addedIds ?? []);
+    const removedTags = new Set(previous?.tagChanges?.removedIds ?? []);
+    for (const id of tagIds) {
+      if (!previousTags.includes(id) && !removedTags.delete(id)) addedTags.add(id);
+    }
+    for (const id of previousTags) {
+      if (!tagIds.includes(id) && !addedTags.delete(id)) removedTags.add(id);
+    }
+    if (previous?.details.tagIds) details.tagIds = tagIds;
+    const edits = (pending.edits ?? []).filter((edit) => edit.key !== key);
+    edits.push({
+      key, details, helperIds: transaction?.helperIds ?? [],
+      keepHelperReview: row.enrichmentStatus === "conflict",
+      ...((addedTags.size || removedTags.size) && !details.tagIds && {
+        tagChanges: { addedIds: [...addedTags], removedIds: [...removedTags] },
+      }),
+    });
+    const pendingImport = {
+      ...pending,
+      revision: crypto.randomUUID(),
+      edits,
+      labels: {
+        categories: taxonomy.categories.slice(workspace.categories.length),
+        tags: taxonomy.tags.slice(workspace.tags.length),
+      },
+    };
+    return { workspace: { ...workspace, pendingImport } };
+  }, "The preview edit could not be saved.");
 }
 
 export function getWorkspaceStatements({ imports, parsers }) {
   const byId = new Map(parsers.map((parser) => [parser.id, parser]));
-  return imports.flatMap((entry) => {
-    const parser = byId.get(entry.parserId);
-    if (!parser) return [];
-    const { accountId, issuer } = entry;
-    return [{ accountId, issuer, rows: getTaggedTransactions(entry, parser) }];
+  return imports.map((entry) => {
+    const { id, accountId, issuer, parserId, sourceParserName } = entry;
+    const parser = byId.get(parserId) ?? { id: parserId, name: sourceParserName };
+    return { id, accountId, issuer, rows: getTaggedTransactions(entry, parser) };
   });
 }
 
 export function getTaggedTransactions(statement, parser) {
-  return statement.transactions.map((transaction, index) => ({
+  return getIncludedStatementRows(statement).map(({ transaction, index }) => ({
     key: `${statement.id ?? "preview"}-${index}`,
     ...transaction,
     currency: statement.currency,
     parserId: parser.id,
     parserName: parser.name,
+    statementTagIds: statement.defaultTagIds ?? [],
     sourceFile: statement.sourceFile,
   }));
 }

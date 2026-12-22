@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { devices, expect, test } from "@playwright/test";
+import { jsPDF } from "jspdf";
 import { STORAGE_KEY } from "../../src/workspace.js";
 
 const sample = await readFile(new URL("./fixtures/statement.pdf", import.meta.url));
@@ -35,7 +36,7 @@ function library(page) {
 }
 
 async function addParserForm(page) {
-  await pageLink(page, "Parser Library").click();
+  await pageLink(page, "Parsers").click();
   await button(library(page), "Add parser").click();
   return page.getByRole("region", { name: "Add a parser" });
 }
@@ -60,8 +61,14 @@ function transactionRows(section) {
   return section.getByRole("table").locator("tbody tr");
 }
 
+async function openSummaryLink(page, section, name) {
+  const popup = page.waitForEvent("popup");
+  await section.getByRole("link", { name, exact: true }).click();
+  return popup;
+}
+
 function uploadPdf(page, name, buffer, mimeType = "application/pdf") {
-  return page.locator('input[type="file"]').setInputFiles({ name, mimeType, buffer });
+  return page.getByRole("region", { name: "Import a statement" }).locator('input[type="file"]').setInputFiles({ name, mimeType, buffer });
 }
 
 function sampleWithText(oldText, newText) {
@@ -80,8 +87,13 @@ async function addParser(page, name, code = parserCode) {
   await expect(library(page).getByText(`Saved parser “${name}”.`, { exact: true })).toBeVisible();
 }
 
-async function previewStatement(page) {
+function acceptStatementTags(page) {
+  return button(page.getByRole("dialog", { name: "Tag statement transactions" }), "Add to review").click();
+}
+
+async function previewStatement(page, replay = false) {
   await button(page, "Preview transactions").click();
+  if (!replay) await acceptStatementTags(page);
   await expect(review(page)).toBeVisible();
 }
 
@@ -133,16 +145,21 @@ test("previews all six exact transactions locally without sample or parser selec
   await uploadPdf(page, "statement.pdf", sample);
   await previewStatement(page);
   await expect(transactionRows(review(page))).toHaveCount(6);
-  await expect(review(page).getByRole("cell", { name: "−₹1,250.00" })).toBeVisible();
+  await expect(review(page).getByRole("cell", { name: "−Rs. 1,250.00" })).toBeVisible();
   await button(review(page), "JSON").click();
   const workspace = await storedWorkspace(page);
   expect(JSON.parse(await review(page).getByLabel("Transaction JSON").innerText()))
-    .toEqual(previewTransactions.map((row) => ({ ...row, parserId: workspace.parsers[0].id })));
+    .toEqual(previewTransactions.map((row) => ({
+      ...row, parserId: workspace.parsers[0].id, time: "00:00", timeSource: "assumed", enriched: false,
+      title: "", description: "", categoryId: "", tagIds: [workspace.tags[0].id],
+      merchantAlias: row.description, merchantName: row.description, spentFrom: row.parserName,
+      accountTag: row.parserName, outcome: "new",
+    })));
 
   await expect(saved(page)).toHaveCount(0);
   expect(workspace.imports).toEqual([]);
   expect(unexpectedRequests).toEqual([]);
-  await pageLink(page, "Parser Library").click();
+  await pageLink(page, "Parsers").click();
   await expect(library(page).getByRole("article", { name: "Main bank" })).toBeVisible();
   await pageLink(page, "Statement imports").click();
   await expect(review(page)).toBeVisible();
@@ -166,15 +183,15 @@ test("creates and reuses named parsers, then filters and exports persisted JSON"
     mimeType: "application/pdf",
     buffer: sampleWithText("Fresh Market", "Corner Store"),
   });
-  await button(page, "Preview transactions").click();
+  await previewStatement(page);
   await expect(review(page).getByRole("cell", { name: "Corner Store" })).toBeVisible();
   await button(review(page), "Save transactions").click();
-  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
+  await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under Main bank. Ignored 5 duplicates.");
   await expect(review(page)).toHaveCount(0);
   await expect(saved(page)).toHaveCount(0);
 
   await page.reload();
-  await pageLink(page, "Parser Library").click();
+  await pageLink(page, "Parsers").click();
   await library(page).getByRole("link", { name: "Main bank 12 transactions" }).click();
   await expect(transactionRows(saved(page))).toHaveCount(12);
   await expect(saved(page).getByRole("cell", { name: "Corner Store" })).toBeVisible();
@@ -249,13 +266,721 @@ test("shows the readable rows but does not let an incomplete import save", async
   await expect(transactionRows(review(page))).toHaveCount(5);
   await expect(button(review(page), "Save transactions")).toBeDisabled();
   expect((await storedWorkspace(page)).imports).toEqual([]);
+  await page.reload();
+  await expect(review(page).getByRole("alert")).toContainText("Page 1, table row 2");
+  await expect(button(review(page), "Save transactions")).toBeDisabled();
 });
 
-test("duplicates are rejected by parser name or PDF content, even if the PDF was renamed", async ({ page }) => {
-  await saveNewParser(page, "Main bank");
-  await uploadPdf(page, "renamed.pdf", sample);
+test("validates and reviews generic helper JSON before enabling enrichment", async ({ page }) => {
+  const upload = page.getByRole("region", { name: "Import helper data" });
+  const helperReview = page.getByRole("dialog", { name: "Review helper transactions" });
+  const helper = {
+    date: "5 September 2026", time: "9:13 AM", spentFrom: "GoldX UPI",
+    paidTo: "Fresh Market", amount: "1,250.00", transaction_type: "debit",
+  };
+  async function selectHelperFile(rows, file) {
+    await upload.locator('input[type="file"]').setInputFiles({ name: file, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(rows)) });
+  }
+  const downloading = page.waitForEvent("download");
+  await upload.getByRole("link", { name: "Download sample" }).click();
+  const downloaded = await downloading;
+  expect(downloaded.suggestedFilename()).toBe("helper-sample.json");
+  const example = JSON.parse(await readFile(await downloaded.path(), "utf8"));
+  expect(Object.keys(example[0])).toEqual(["date", "time", "spentFrom", "paidTo", "amount", "transaction_type"]);
+
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
   await button(page, "Preview transactions").click();
-  await expect(page.getByRole("alert")).toContainText("This PDF has already been imported.");
+  const tagging = page.getByRole("dialog", { name: "Tag statement transactions" });
+  await tagging.getByRole("checkbox", { name: "Select all parsed rows" }).uncheck();
+  await tagging.getByRole("checkbox", { name: /Fresh Market/ }).check();
+  await tagging.getByRole("checkbox", { name: /Mobile bill/ }).check();
+  const chips = tagging.getByRole("group", { name: "Selected row tags" });
+  const tags = tagging.getByRole("combobox", { name: "Tags for selected rows" });
+  await expect(chips.locator(".tag-pill")).toHaveText(["Main bank"]);
+  await button(chips, "Remove tag Main bank").click();
+  await expect(button(tagging, "Add to review")).toBeDisabled();
+  await tags.fill("GoldX UPI");
+  await tags.press("Enter");
+  await tags.fill("Household");
+  await button(tagging, "Add tag “Household”").click();
+  await expect(chips.locator(".tag-pill")).toHaveText(["GoldX UPI", "Household"]);
+  await button(tagging, "Apply tags").click();
+  await expect(chips.locator(".tag-pill")).toHaveText(["GoldX UPI", "Household"]);
+  for (const name of ["Fresh Market", "Mobile bill"]) {
+    await expect(tagging.getByRole("row").filter({ hasText: name }).locator(".tag-pill")).toHaveText(["GoldX UPI", "Household"]);
+  }
+  await expect(tagging.getByRole("row").filter({ hasText: "Salary credit" }).locator(".tag-pill")).toHaveText(["Main bank"]);
+  await page.setViewportSize({ width: 320, height: 750 });
+  await expect(tagging.getByRole("row").filter({ hasText: "Fresh Market" })).toHaveCSS("display", "grid");
+  expect(await tagging.locator(".merchant-modal-body").evaluate((body) => body.scrollWidth === body.clientWidth)).toBe(true);
+  const parsedRows = tagging.getByRole("region", { name: "Parsed transaction rows" });
+  await parsedRows.focus();
+  await parsedRows.press("End");
+  await expect.poll(() => parsedRows.evaluate((region) => region.scrollTop)).toBeGreaterThan(0);
+  await expect(parsedRows.getByRole("row").filter({ hasText: "Electricity bill" })).toBeInViewport();
+  await expect(button(tagging, "Add to review")).toBeInViewport();
+  await acceptStatementTags(page);
+  const market = transactionRows(review(page)).filter({ hasText: "Fresh Market" });
+  await expect(market.getByText("GoldX UPI", { exact: true })).toBeVisible();
+  await expect(market.locator(".tag-pill")).toHaveText(["Main bank", "Household"]);
+  expect((await storedWorkspace(page)).tags.map(({ name }) => name)).toEqual(["Main bank"]);
+  await expect(market.getByText("12:00 AM (assumed)")).toBeVisible();
+  const enrich = button(review(page), "Enrich Data");
+  await expect(enrich).toBeDisabled();
+  const summary = review(page).getByRole("group", { name: "Import summary" });
+  const newRows = await openSummaryLink(page, summary, "New: 6: Open in new tab");
+  await expect(transactionRows(review(newRows))).toHaveCount(6);
+  const originalSummary = newRows.url();
+  await review(newRows).getByLabel("Direction").selectOption("credit");
+  await expect(transactionRows(review(newRows))).toHaveCount(2);
+  await button(review(newRows), "Clear filters").click();
+  await expect(review(newRows).getByLabel("Review rows")).toBeFocused();
+  await expect(review(newRows).getByLabel("Direction")).toHaveValue("");
+  await expect(transactionRows(review(newRows))).toHaveCount(6);
+  await newRows.close();
+
+  const helperChooser = page.waitForEvent("filechooser");
+  await button(review(page), "Add helper JSON").click();
+  await (await helperChooser).setFiles({ name: "wrong-extension.txt", mimeType: "text/plain", buffer: Buffer.from("test") });
+  await expect(upload.getByRole("alert")).toHaveText("Choose a .json file.");
+  await selectHelperFile([{ ...helper, transaction_type: "refund" }], "wrong-format.json");
+  await expect(upload.getByRole("alert")).toContainText("Row 1: missing or invalid transaction_type.");
+  await expect(helperReview).toHaveCount(0);
+
+  const sampleRows = Array.from({ length: 10 }, (_, index) => ({
+    ...example[0], paidTo: `Sample merchant ${index + 1}`,
+  }));
+  await selectHelperFile(sampleRows, "sample-preview.json");
+  await expect(helperReview.getByRole("columnheader")).toHaveText(["Date", "Time", "Spent from", "Paid to", "Amount", "Direction"]);
+  await expect(transactionRows(helperReview)).toHaveCount(10);
+  await expect(helperReview.getByRole("checkbox")).toHaveCount(0);
+  const helperRows = helperReview.getByRole("region", { name: "Parsed helper rows" });
+  await helperRows.focus();
+  await helperRows.press("End");
+  await expect.poll(() => helperRows.evaluate((region) => region.scrollTop)).toBeGreaterThan(0);
+  await expect(helperRows.getByRole("row").filter({ hasText: "Sample merchant 10" })).toBeInViewport();
+  await expect(button(helperReview, "Add helpers")).toBeInViewport();
+  expect((await storedWorkspace(page)).helpers).toEqual([]);
+  await button(helperReview, "Cancel").click();
+  await expect(enrich).toBeDisabled();
+
+  const differentAccount = {
+    ...helper, date: "9 September 2026", spentFrom: "Another account", paidTo: "Mobile bill", amount: "799.00",
+  };
+  await selectHelperFile([helper, differentAccount], "export.json");
+  await expect(helperReview.getByRole("cell", { name: "Rs. 1,250.00", exact: true })).toBeVisible();
+  await expect(helperReview.getByRole("cell", { name: "09:13 AM", exact: true })).toHaveCount(2);
+  await button(helperReview, "Add helpers").click();
+  await expect(upload.getByRole("status")).toContainText("Added 2 helper records.");
+  await selectHelperFile([{ ...helper, date: "05-09-2026", time: "09:13", amount: "1250.00" }], "renamed-export.json");
+  await button(helperReview, "Add helpers").click();
+  await expect(upload.getByRole("status")).toContainText("Ignored 1 duplicate");
+  await enrich.click();
+  await expect(market.getByText("09:13 AM", { exact: true })).toBeVisible();
+  await review(page).getByLabel("Review rows").selectOption({ label: "Assumed time (5)" });
+  await expect(transactionRows(review(page))).toHaveCount(5);
+  await expect(market).toHaveCount(0);
+  await review(page).getByLabel("Direction").selectOption("credit");
+  await expect(transactionRows(review(page))).toHaveCount(2);
+  await button(review(page), "Clear filters").click();
+  const matched = await openSummaryLink(page, summary, "Timestamps matched: 1: Open in new tab");
+  await expect(transactionRows(review(matched))).toHaveCount(1);
+  await expect(transactionRows(review(matched)).first()).toContainText("Fresh Market");
+  await matched.close();
+  const unmatched = await openSummaryLink(page, summary, "Without a match: 4: Open in new tab");
+  await expect(transactionRows(review(unmatched))).toHaveCount(4);
+  await unmatched.close();
+  const disputes = await openSummaryLink(page, summary, "Helper conflicts: 1: Open in new tab");
+  await expect(transactionRows(review(disputes))).toHaveCount(1);
+  await expect(transactionRows(review(disputes)).first()).toContainText("Mobile bill");
+  await disputes.close();
+  expect((await storedWorkspace(page)).transactionHistory).toEqual([]);
+  await page.reload();
+  await expect(market.getByText("Timestamp matched", { exact: true })).toBeVisible();
+  const bill = transactionRows(review(page)).filter({ hasText: "Mobile bill" });
+  await expect(bill).toHaveAttribute("data-review-state", "conflict");
+  await expect(button(review(page), "Save transactions")).toBeDisabled();
+  await button(bill, "Resolve helper match").click();
+  const conflict = page.getByRole("dialog", { name: "Resolve helper match" });
+  const keepTime = conflict.getByRole("radio", { name: "Keep the current time" });
+  const keepTimeRow = keepTime.locator("..");
+  await keepTimeRow.click({ position: { x: (await keepTimeRow.boundingBox()).width - 10, y: 10 } });
+  await expect(keepTime).toBeChecked();
+  const match = conflict.getByRole("radio", { name: /Another account/ });
+  const matchRow = match.locator("..");
+  await matchRow.click({ position: { x: (await matchRow.boundingBox()).width - 10, y: 10 } });
+  await expect(match).toBeChecked();
+  await expect(keepTime).not.toBeChecked();
+  await button(conflict, "Save decision").click();
+  await button(review(page), "Save transactions").click();
+  await expect(review(page)).toHaveCount(0);
+  const savedSummary = page.getByRole("group", { name: "Saved import summary" });
+  const credited = await openSummaryLink(page, savedSummary, "New transactions – 2 credits: Open in new tab");
+  const linkedCredits = credited.getByRole("region", { name: "All credits" });
+  await expect(transactionRows(linkedCredits)).toHaveCount(2);
+  await expect(transactionRows(linkedCredits).filter({ hasText: "Fresh Market" })).toHaveCount(0);
+  await credited.close();
+  const enrichedExpenses = await openSummaryLink(page, savedSummary, "Timestamps matched – 2 expenses: Open in new tab");
+  const linkedExpenses = enrichedExpenses.getByRole("region", { name: "All expenses" });
+  await expect(transactionRows(linkedExpenses)).toHaveCount(2);
+  await linkedExpenses.getByRole("link", { name: "Show all expenses" }).click();
+  await expect(transactionRows(linkedExpenses)).toHaveCount(4);
+  await linkedExpenses.getByText("More filters", { exact: true }).click();
+  await linkedExpenses.getByLabel("Classification tag").selectOption({ label: "Household" });
+  await expect(transactionRows(linkedExpenses)).toHaveCount(2);
+  await enrichedExpenses.close();
+  const { helpers, imports, transactionHistory, tags: savedTags } = await storedWorkspace(page);
+  expect(helpers).toHaveLength(2);
+  expect(imports[0].rowTags[1].accountTag).toBe("GoldX UPI");
+  expect(imports[0].rowTags[1].tagIds).toEqual([savedTags.find(({ name }) => name === "Household").id]);
+  expect(transactionHistory.filter(({ enriched }) => enriched)).toEqual([
+    expect.objectContaining({ time: "09:13:00", timeSource: "actual", helperIds: [helpers[0].id] }),
+    expect.objectContaining({ time: "09:13:00", timeSource: "actual", helperIds: [helpers[1].id] }),
+  ]);
+
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page, true);
+  const stale = await page.context().newPage();
+  await stale.goto(originalSummary);
+  await expect(stale.getByRole("heading", { name: "Review summary unavailable" })).toBeVisible();
+  await stale.close();
+  await enrich.click();
+  await expect(review(page).getByText("Timestamps matched: 0", { exact: true })).toBeVisible();
+  const beforeDeletion = await storedWorkspace(page);
+  await review(page).getByLabel("Direction").selectOption("debit");
+  const savedHelpersLink = upload.getByRole("link", { name: "View saved helpers" });
+  await savedHelpersLink.click();
+  await page.getByRole("link", { name: "Back to statement imports" }).click();
+  await expect(savedHelpersLink).toBeFocused();
+  await expect(review(page).getByLabel("Direction")).toHaveValue("debit");
+  await savedHelpersLink.click();
+
+  const storedHelpers = page.getByRole("region", { name: "Saved helper records" });
+  const storedMarket = transactionRows(storedHelpers).filter({ hasText: "Fresh Market" });
+  const json = storedMarket.locator("pre");
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 750 });
+    const cells = storedMarket.getByRole("cell");
+    const columnWidths = () => cells.evaluateAll((items) => items.slice(0, 7).map((cell) => cell.offsetWidth));
+    const originalWidths = await columnWidths();
+    const viewJson = button(storedMarket, "View JSON");
+    await expect(viewJson).toHaveAttribute("aria-expanded", "false");
+    await viewJson.press("Enter");
+    const hideJson = button(storedMarket, "Hide JSON");
+    await expect(hideJson).toHaveAttribute("aria-expanded", "true");
+    await expect(json).toContainText('"paidTo": "Fresh Market"');
+    expect(await columnWidths()).toEqual(originalWidths);
+    expect((await json.boundingBox()).width).toBeGreaterThan((await storedMarket.boundingBox()).width * 0.85);
+    await hideJson.click();
+    await expect(json).toHaveCount(0);
+  }
+  await storedMarket.getByRole("checkbox").check();
+  await expect(json).toHaveCount(0);
+  await button(storedHelpers, "Delete selected helpers (1)").click();
+  const deletion = page.getByRole("dialog", { name: "Delete 1 helper record?" });
+  await button(deletion, "Cancel").click();
+  expect(await storedWorkspace(page)).toEqual(beforeDeletion);
+  await button(storedHelpers, "Delete selected helpers (1)").click();
+  await button(deletion, "Delete helpers").click();
+  await expect(storedHelpers.getByRole("status")).toHaveText("Deleted 1 helper record.");
+  await page.reload();
+  await expect(transactionRows(storedHelpers)).toHaveCount(1);
+  const afterDeletion = await storedWorkspace(page);
+  expect(afterDeletion.helpers).toEqual([helpers[1]]);
+  expect(afterDeletion.imports).toEqual(imports);
+  expect(afterDeletion.parsers).toEqual(beforeDeletion.parsers);
+  expect(afterDeletion.pendingImport.enrichment.helperCount).toBe(1);
+  expect(afterDeletion.transactionHistory).toEqual(transactionHistory.map((transaction) =>
+    transaction.helperIds?.includes(helpers[0].id) ? { ...transaction, helperIds: [] } : transaction,
+  ));
+});
+
+test("keeps debit and credit views separate and changes enrichment eligibility without editing transaction details", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+  const marketId = `${before.imports[0].id}:1`;
+
+  await pageLink(page, "Merchants").click();
+  await button(page.getByRole("row", { name: /Fresh Market/ }), "Edit merchant").click();
+  const merchantForm = page.getByRole("form", { name: "Edit merchant" });
+  await merchantForm.getByLabel("Nickname", { exact: true }).fill("Groceries");
+  await button(merchantForm, "Save merchant").click();
+
+  await pageLink(page, "Expenses").click();
+  const expenses = page.getByRole("region", { name: "All expenses" });
+  await expect(transactionRows(expenses)).toHaveCount(4);
+  await expenses.getByText("More filters", { exact: true }).click();
+  await expenses.getByLabel("From date").fill("2026-09-05");
+  await expenses.getByLabel("Through date").fill("2026-09-12");
+  await expenses.getByLabel("Account tag").selectOption("Main bank");
+  await expenses.getByLabel("Missing field").selectOption("title");
+  await expect(transactionRows(expenses)).toHaveCount(3);
+  await expenses.getByLabel("Merchant familiarity").selectOption("known");
+  const market = transactionRows(expenses).filter({ hasText: "Groceries" });
+  await expect(transactionRows(expenses)).toHaveCount(1);
+  await button(market, "Not enriched").click();
+  const mark = page.getByRole("dialog", { name: "Mark as enriched for 1 expense?" });
+  await button(mark, "Cancel").click();
+  await expect(button(market, "Not enriched")).toBeVisible();
+  await button(market, "Not enriched").click();
+  await button(mark, "Mark as enriched").click();
+  await expect(button(market, "Enriched")).toBeVisible();
+  await expect(market.getByText("12:00 AM (assumed)")).toBeVisible();
+  const marked = await storedWorkspace(page);
+  expect(marked.transactionHistory).toEqual(before.transactionHistory.map((record) =>
+    record.id === marketId ? { ...record, enriched: true } : record,
+  ));
+
+  await expenses.getByLabel("Merchant familiarity").selectOption("unknown");
+  await expect(transactionRows(expenses)).toHaveCount(2);
+  await expenses.getByLabel("Merchant familiarity").selectOption("");
+  await expenses.getByLabel("Enrichment status").selectOption("unenriched");
+  await expect(transactionRows(expenses)).toHaveCount(2);
+  await expenses.getByRole("checkbox", { name: "Select all visible expenses" }).check();
+  const bulk = expenses.getByRole("group", { name: "Bulk expense actions" });
+  await button(bulk, "Mark as enriched").click();
+  await button(page.getByRole("dialog", { name: "Mark as enriched for 2 expenses?" }), "Mark as enriched").click();
+  await expect(transactionRows(expenses)).toHaveCount(0);
+  await expenses.getByLabel("Enrichment status").selectOption("enriched");
+  await expect(transactionRows(expenses)).toHaveCount(3);
+  await expenses.getByRole("checkbox", { name: "Select all visible expenses" }).check();
+  await button(bulk, "Reset enrichment").click();
+  const reset = page.getByRole("dialog", { name: "Reset enrichment for 3 expenses?" });
+  await expect(reset.getByText(/may be overwritten/)).toBeVisible();
+  await button(reset, "Reset enrichment").click();
+  await expect(transactionRows(expenses)).toHaveCount(0);
+  expect((await storedWorkspace(page)).transactionHistory).toEqual(before.transactionHistory);
+
+  await page.setViewportSize({ width: 320, height: 750 });
+  await pageLink(page, "Credits").click();
+  const credits = page.getByRole("region", { name: "All credits" });
+  await expect(transactionRows(credits)).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(credits.getByText("Rs. 55,499.00")).toBeVisible();
+  const salary = transactionRows(credits).filter({ hasText: "Salary credit" });
+  await button(salary, "Edit credit").click();
+  const creditEditor = page.getByRole("dialog", { name: "Edit credit" });
+  await creditEditor.getByLabel("Title", { exact: true }).fill("Monthly salary");
+  await creditEditor.getByRole("combobox", { name: "Category" }).fill("Income");
+  await button(creditEditor, "Add category “Income”").click();
+  await creditEditor.getByRole("combobox", { name: "Tags" }).fill("Payroll");
+  await button(creditEditor, "Add tag “Payroll”").click();
+  await button(creditEditor, "Save credit").click();
+  await expect(salary.getByRole("button", { name: /Show details for Salary credit.*Monthly salary/ })).toContainText("Monthly salary");
+  await expect(salary.locator(".merchant-summary > .transaction-detail").first()).toHaveText("Salary credit");
+  await expect(salary.locator(".transaction-category")).toContainText("Income");
+  await expect(salary.locator(".transaction-tags .tag-pill")).toHaveText(["Main bank", "Payroll"]);
+  await button(salary, "Enriched").click();
+  await button(page.getByRole("dialog", { name: "Reset enrichment for 1 credit?" }), "Reset enrichment").click();
+  await expect(button(salary, "Not enriched")).toBeVisible();
+  await page.reload();
+  await expect(salary.getByText("Monthly salary")).toBeVisible();
+  await expect(button(salary, "Not enriched")).toBeVisible();
+});
+
+test("unlocks financial corrections explicitly and keeps preview edits separate from original statements", async ({ page }) => {
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  const market = transactionRows(review(page)).filter({ hasText: "Fresh Market" });
+  await button(market, "Edit").click();
+  const edit = page.getByRole("dialog", { name: "Edit preview transaction" });
+  const time = edit.getByRole("group", { name: "Time", exact: true });
+  const hour = time.getByRole("textbox", { name: "Hour" });
+  const minute = time.getByRole("textbox", { name: "Minute" });
+  const facts = edit.locator(".transaction-statement-facts");
+  await expect(edit.locator(".merchant-modal-body > :first-child").getByRole("heading")).toHaveText("Statement facts");
+  await expect(facts).toHaveCSS("background-color", "rgb(242, 243, 246)");
+  await expect(edit.getByLabel("Date", { exact: true })).toHaveCount(0);
+  await expect(edit.getByLabel("Amount", { exact: true })).toHaveCount(0);
+  await expect(edit.getByRole("combobox", { name: "Direction" })).toHaveCount(0);
+  await expect(edit.getByText("Rs. 1,250.00", { exact: true })).toBeVisible();
+  await expect(hour).toHaveValue("12");
+  await expect(minute).toHaveValue("00");
+  await expect(button(time, "AM")).toHaveAttribute("aria-pressed", "true");
+  const titleBox = await edit.getByLabel("Title", { exact: true }).boundingBox();
+  const timeBox = await time.boundingBox();
+  expect(timeBox.y).toBe(titleBox.y);
+  expect(timeBox.height).toBe(titleBox.height);
+  await expect(edit.getByLabel("Title", { exact: true })).toBeEditable();
+  await edit.getByLabel("Title", { exact: true }).fill("Weekly shop");
+  await edit.getByLabel("Description", { exact: true }).fill("Fruit and vegetables");
+  await hour.fill("06");
+  await minute.fill("35");
+  await button(time, "PM").click();
+  await edit.getByRole("combobox", { name: "Category" }).fill("Groceries");
+  await button(edit, "Add category “Groceries”").click();
+  await button(edit, "Unlock statement facts").click();
+  await edit.getByLabel("Amount", { exact: true }).fill("999.99");
+  await edit.getByLabel("Date", { exact: true }).fill("2026-09-08");
+  await button(edit, "Reset and lock").click();
+  await expect(edit.getByText("Rs. 1,250.00", { exact: true })).toBeVisible();
+  await expect(edit.getByLabel("Title", { exact: true })).toHaveValue("Weekly shop");
+  await expect(hour).toHaveValue("06");
+  await expect(minute).toHaveValue("35");
+  await expect(button(time, "PM")).toHaveAttribute("aria-pressed", "true");
+  await button(edit, "Unlock statement facts").click();
+  await expect(edit.getByLabel("Amount", { exact: true })).toHaveValue("1250.00");
+  await expect(edit.getByLabel("Date", { exact: true })).toHaveValue("2026-09-05");
+  await edit.getByLabel("Amount", { exact: true }).fill("1200.5");
+  await edit.getByLabel("Date", { exact: true }).fill("2026-09-06");
+  await button(edit, "Save preview edit").click();
+  await expect(edit).toHaveCount(0);
+  expect(await storedWorkspace(page)).toMatchObject({ categories: [], transactionHistory: [], imports: [] });
+
+  await page.reload();
+  await expect(market.getByText("Weekly shop", { exact: true })).toBeVisible();
+  await expect(market.getByRole("cell", { name: /^Weekly shop Fresh Market/ })).toBeVisible();
+  await expect(market.locator(".transaction-category")).toContainText("Groceries");
+  await expect(market.locator(".transaction-tags .tag-pill")).toHaveText(["Main bank"]);
+  await expect(review(page).getByRole("columnheader")).toHaveText(["Date", "Transaction", "Amount", "Category", "Tags", "Review"]);
+  await expect(review(page).getByRole("table").getByText("statement.pdf", { exact: true })).toHaveCount(0);
+  await expect(market.getByText("−Rs. 1,200.50", { exact: true })).toBeVisible();
+  await expect(market.getByText("06:35 PM", { exact: true })).toBeVisible();
+  await button(review(page), "Save transactions").click();
+  await expect(review(page)).toHaveCount(0);
+  const { imports, transactionHistory, categories } = await storedWorkspace(page);
+  expect(imports[0].transactions[1]).toMatchObject({ date: "2026-09-05", amount: "1250.00" });
+  expect(transactionHistory.find(({ title }) => title === "Weekly shop")).toMatchObject({
+    corrections: { date: "2026-09-06", amount: "1200.50" },
+    time: "18:35:00", timeSource: "actual", enriched: true, categoryId: categories[0].id,
+  });
+  await uploadPdf(page, "reimport.pdf", sample);
+  await previewStatement(page, true);
+  await expect(review(page).getByRole("cell", { name: "Confirmed duplicate" })).toHaveCount(6);
+  await expect(market.getByText("−Rs. 1,200.50", { exact: true })).toBeVisible();
+  await button(market, "Edit").click();
+  await edit.getByRole("combobox", { name: "Tags", exact: true }).fill("Discard this label");
+  await button(edit, "Add tag “Discard this label”").click();
+  await button(edit, "Save preview edit").click();
+  await expect(market.getByText("Discard this label", { exact: true })).toBeVisible();
+  await button(review(page), "Reject import").click();
+  await button(page.getByRole("dialog", { name: "Reject pending import?" }), "Reject import").click();
+  await expect(review(page)).toHaveCount(0);
+  const rejected = await storedWorkspace(page);
+  expect(rejected.tags.map(({ name }) => name)).toEqual(["Main bank"]);
+  expect(rejected.transactionHistory).toEqual(transactionHistory);
+});
+
+test("edits transaction time with segmented input, focus navigation and inline validation", async ({ page }) => {
+  await addParser(page, "Main bank", parserCode.replace(
+    "return { date, description, amount", 'return { date, description, amount, time: "18:45:14"',
+  ));
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  const market = transactionRows(review(page)).filter({ hasText: "Fresh Market" });
+  const editor = page.getByRole("dialog", { name: "Edit preview transaction" });
+  const time = editor.getByRole("group", { name: "Time", exact: true });
+  const hour = time.getByRole("textbox", { name: "Hour" });
+  const minute = time.getByRole("textbox", { name: "Minute" });
+  const save = button(editor, "Save preview edit");
+  const clear = button(editor, "Clear time");
+  const error = editor.getByRole("alert");
+
+  await button(market, "Edit").click();
+  await expect(hour).toHaveValue("06");
+  await expect(minute).toHaveValue("45");
+  await expect(button(time, "PM")).toHaveAttribute("aria-pressed", "true");
+  await editor.getByLabel("Title", { exact: true }).fill("Weekly shop");
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect((await storedWorkspace(page)).pendingImport.edits[0].details.time).toBe("18:45:14");
+
+  await button(market, "Edit").click();
+  await clear.click();
+  await expect(hour).toBeEmpty();
+  await expect(minute).toBeEmpty();
+  await expect(button(time, "PM")).toHaveAttribute("aria-pressed", "true");
+  await save.click();
+  await expect(error).toHaveText("Time is required");
+  await expect(hour).toHaveAccessibleDescription("Time is required");
+  await expect(minute).toHaveAttribute("aria-invalid", "true");
+
+  await hour.pressSequentially("abc+-.");
+  await expect(hour).toBeEmpty();
+  await hour.pressSequentially("1");
+  await expect(hour).toBeFocused();
+  await hour.pressSequentially("a2");
+  await expect(hour).toHaveValue("12");
+  await expect(minute).toBeFocused();
+  await hour.press("End");
+  await hour.pressSequentially("x");
+  await expect(hour).toHaveValue("12");
+  await expect(hour).toBeFocused();
+  await minute.focus();
+  await page.keyboard.insertText("minutes 0a5:678");
+  await expect(minute).toHaveValue("05");
+  await expect(error).toHaveCount(0);
+  await minute.fill("60");
+  await expect(error).toHaveText("Enter a valid time");
+  await hour.fill("20");
+  await expect(hour).toBeFocused();
+
+  for (const width of [820, 320]) {
+    await page.setViewportSize({ width, height: 750 });
+    await hour.fill("");
+    await hour.pressSequentially("0");
+    await expect(hour).toBeFocused();
+    await hour.pressSequentially("9");
+    await expect(hour).toHaveValue("09");
+    await expect(minute).toBeFocused();
+    await minute.fill("4");
+    await minute.press("Backspace");
+    await expect(minute).toBeFocused();
+    await expect(minute).toBeEmpty();
+    await minute.press("Backspace");
+    await expect(hour).toBeFocused();
+    expect(await hour.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([2, 2]);
+    await hour.fill("7");
+    await expect(hour).toHaveValue("07");
+    await expect(minute).toBeFocused();
+  }
+  await minute.fill("5");
+  await button(time, "AM").click();
+  await expect(minute).toHaveValue("05");
+  await expect(error).toHaveCount(0);
+  expect(await editor.locator(".merchant-modal-body").evaluate((body) => body.scrollWidth)).toBe(
+    await editor.locator(".merchant-modal-body").evaluate((body) => body.clientWidth),
+  );
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await expect(market.getByText("07:05 AM", { exact: true })).toBeVisible();
+  expect((await storedWorkspace(page)).pendingImport.edits[0].details.time).toBe("07:05:00");
+});
+
+test("saves a merchant from the preview editor and refreshes related rows without saving the batch", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  const next = sampleWithText("Fresh Market", "Fresh Marker").toString("latin1").replace("05/09/2026", "06/09/2026");
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await previewStatement(page);
+
+  const helpers = page.getByRole("region", { name: "Import helper data" });
+  await helpers.locator('input[type="file"]').setInputFiles({
+    name: "helper.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify([{
+      date: "2026-09-06", time: "18:45:14", spentFrom: "Main bank",
+      paidTo: "Fresh Marker", amount: "1250.00", transaction_type: "debit",
+    }])),
+  });
+  await button(page.getByRole("dialog", { name: "Review helper transactions" }), "Add helpers").click();
+  await button(review(page), "Enrich Data").click();
+  const relatedRow = transactionRows(review(page)).filter({ hasText: "Fresh Marker" });
+  await expect(relatedRow.getByText("06:45 PM", { exact: true })).toBeVisible();
+  await expect(relatedRow).toHaveAttribute("data-review-state", "warning");
+  await expect(relatedRow).not.toHaveAttribute("data-review-ready");
+
+  const firstRow = transactionRows(review(page)).filter({ has: page.getByText("Fresh Market", { exact: true }) });
+  await button(firstRow, "Edit").click();
+  const transaction = page.getByRole("dialog", { name: "Edit preview transaction" });
+  const checklist = transaction.getByRole("complementary", { name: "Review checklist" });
+  await expect(checklist).toContainText("Still needed: title, category.");
+  await transaction.getByLabel("Title", { exact: true }).fill("Just this purchase");
+  await expect(checklist).toContainText("Still needed: category.");
+  await expect(transaction.getByText("Time unknown · 12:00 AM by default")).toBeVisible();
+  await button(transaction, "Edit merchant").click();
+  const merchant = page.getByRole("dialog", { name: "Edit merchant" });
+  await expect(page.locator("dialog.transaction-editor[open]")).toBeVisible();
+  expect((await merchant.boundingBox()).height).toBeLessThanOrEqual(460);
+  await merchant.getByLabel("Nickname").fill("Neighbourhood Market");
+  await merchant.getByLabel("Default transaction title").fill("Grocery run");
+  await merchant.getByText("Aliases (optional)", { exact: true }).click();
+  const aliases = merchant.getByLabel("Merchant aliases");
+  await aliases.fill("Fresh Marker");
+  await aliases.press("Enter");
+  await merchant.getByRole("combobox", { name: "Category" }).fill("Groceries");
+  await button(merchant, "Add category “Groceries”").click();
+  await merchant.getByRole("combobox", { name: "Tags" }).fill("Old merchant tag");
+  await button(merchant, "Add tag “Old merchant tag”").click();
+  await expect.poll(() => merchant.locator(".merchant-modal-body").evaluate((body) => body.scrollWidth <= body.clientWidth))
+    .toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await button(merchant, "Save merchant").click();
+  await expect(merchant).toHaveCount(0);
+  await expect(button(transaction, "Edit merchant")).toBeFocused();
+  await expect(transaction.getByLabel("Title", { exact: true })).toHaveValue("Just this purchase");
+  await expect(transaction.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("");
+  await expect(transaction.getByRole("combobox", { name: "Category" })).toHaveValue("Groceries");
+  await expect(checklist).toHaveCount(0);
+  const originalRow = transactionRows(review(page)).filter({ hasText: "Statement: Fresh Market" });
+  await expect(originalRow).toContainText("12:00 AM (assumed)");
+  await expect(originalRow).not.toHaveAttribute("data-review-state", /.+/);
+  await transaction.getByRole("combobox", { name: "Tags" }).fill("Personal tag");
+  await button(transaction, "Add tag “Personal tag”").click();
+  expect(await storedWorkspace(page)).toMatchObject({
+    imports: [], transactionHistory: [], categories: [{ title: "Groceries" }],
+    merchants: [{ nickname: "Neighbourhood Market", defaultTitle: "Grocery run", aliases: ["Fresh Marker"] }],
+  });
+  await button(transaction, "Save preview edit").click();
+  await expect(transaction).toHaveCount(0);
+  await expect(originalRow).not.toContainText("12:00 AM (assumed)");
+  expect((await storedWorkspace(page)).pendingImport.edits[0].details)
+    .toMatchObject({ time: "00:00:00", timeSource: "actual" });
+  await expect(relatedRow.getByText("Grocery run")).toBeVisible();
+  await expect(relatedRow.getByText("06:45 PM", { exact: true })).toBeVisible();
+  await expect(relatedRow).not.toHaveAttribute("data-review-state", /.+/);
+  await expect(relatedRow).toHaveCSS("background-color", "rgb(240, 250, 244)");
+
+  await button(relatedRow, "Edit").click();
+  await button(transaction, "Edit merchant").click();
+  await merchant.getByLabel("Default transaction title").fill("Weekly groceries");
+  await merchant.getByLabel("Default transaction description").fill("Everyday essentials");
+  await merchant.getByRole("combobox", { name: "Category" }).fill("Household food");
+  await button(merchant, "Add category “Household food”").click();
+  await button(merchant, "Remove tag Old merchant tag").click();
+  await merchant.getByRole("combobox", { name: "Tags" }).fill("Current merchant tag");
+  await button(merchant, "Add tag “Current merchant tag”").click();
+  await button(merchant, "Save merchant").click();
+  await button(transaction, "Cancel").click();
+  await page.reload();
+
+  await expect(relatedRow).toContainText("Weekly groceries");
+  await expect(relatedRow).toContainText("Current merchant tag");
+  const editedRow = transactionRows(review(page)).filter({ hasText: "Just this purchase" });
+  await expect(editedRow).toContainText("Everyday essentials");
+  await expect(editedRow).toContainText("Household food");
+  await expect(editedRow).toContainText("Personal tag");
+  await expect(editedRow).toContainText("Current merchant tag");
+  await expect(editedRow).not.toContainText("Old merchant tag");
+  await button(review(page), "Reject import").click();
+  await button(page.getByRole("dialog", { name: "Reject pending import?" }), "Reject import").click();
+  await expect(review(page)).toHaveCount(0);
+  expect(await storedWorkspace(page)).toMatchObject({
+    imports: [], transactionHistory: [], merchants: [{ nickname: "Neighbourhood Market" }],
+  });
+});
+
+test("links a new statement name to a saved merchant without moving historical transactions", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+  const savedMerchant = before.merchants.find(({ name }) => name === "Fresh Market");
+  const next = sampleWithText("Fresh Market", "Corner Store").toString("latin1").replace("05/09/2026", "06/09/2026");
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await previewStatement(page);
+
+  const row = transactionRows(review(page)).filter({ hasText: "Corner Store" });
+  await button(row, "Corner Store").click();
+  const previousExpenses = page.getByRole("dialog", { name: "Previous expenses" });
+  await expect(previousExpenses.getByText("No previous expenses found for this merchant.")).toBeVisible();
+  await expect(button(previousExpenses, "Use this")).toHaveCount(0);
+  await button(previousExpenses, "Close").click();
+  await button(row, "Edit").click();
+  const transaction = page.getByRole("dialog", { name: "Edit preview transaction" });
+  await transaction.getByRole("textbox", { name: "Title", exact: true }).fill("Only this purchase");
+  await button(transaction, "Edit merchant").click();
+  const merchant = page.getByRole("dialog", { name: "Edit merchant" });
+  await merchant.getByText("Link to an existing merchant", { exact: true }).click();
+  await merchant.getByLabel("Existing merchant").selectOption(savedMerchant.id);
+  await button(merchant, "Link merchant").click();
+  await expect(merchant).toHaveCount(0);
+  await expect(transaction.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Only this purchase");
+  await button(transaction, "Cancel").click();
+  await expect(row.getByRole("cell", { name: "Fresh Market Statement: Corner Store", exact: true })).toBeVisible();
+  await button(review(page), "Reject import").click();
+  await button(page.getByRole("dialog", { name: "Reject pending import?" }), "Reject import").click();
+  const after = await storedWorkspace(page);
+  expect(after.transactionHistory).toEqual(before.transactionHistory);
+  expect(after.merchants).toEqual(before.merchants.map((merchant) => merchant.id === savedMerchant.id
+    ? { ...merchant, aliases: ["Corner Store"] } : merchant));
+
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await previewStatement(page);
+  await expect(row.getByRole("cell", { name: "Fresh Market Statement: Corner Store", exact: true })).toBeVisible();
+});
+
+test("reuses saved expenses from a preview merchant without copying another transaction's facts", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  await pageLink(page, "Expenses").click();
+  const existing = transactionRows(page.getByRole("region", { name: "All expenses" })).filter({ hasText: "Fresh Market" });
+  await button(existing, "Edit expense").click();
+  const expenseEditor = page.getByRole("dialog", { name: "Edit expense" });
+  await expenseEditor.getByLabel("Title", { exact: true }).fill("Family groceries");
+  await expenseEditor.getByLabel("Description", { exact: true }).fill("Weeknight ingredients");
+  await expenseEditor.getByRole("combobox", { name: "Category" }).fill("Food");
+  await button(expenseEditor, "Add category “Food”").click();
+  await expenseEditor.getByRole("combobox", { name: "Tags" }).fill("Dinner");
+  await button(expenseEditor, "Add tag “Dinner”").click();
+  const savedTime = expenseEditor.getByRole("group", { name: "Time", exact: true });
+  await savedTime.getByRole("textbox", { name: "Hour" }).fill("06");
+  await savedTime.getByRole("textbox", { name: "Minute" }).fill("35");
+  await button(savedTime, "PM").click();
+  await button(expenseEditor, "Save expense").click();
+  await expect(expenseEditor).toHaveCount(0);
+
+  await pageLink(page, "Merchants").click();
+  const merchantRow = transactionRows(page.getByRole("region", { name: "Merchant directory" })).filter({ hasText: "Fresh Market" });
+  await button(merchantRow, "Edit merchant").click();
+  const merchant = page.getByRole("dialog", { name: "Edit merchant" });
+  await merchant.getByLabel("Nickname", { exact: true }).fill("Neighbourhood Market");
+  const aliases = merchant.getByLabel("Merchant aliases");
+  await aliases.fill("Corner Store");
+  await aliases.press("Enter");
+  await button(merchant, "Save merchant").click();
+  await expect(merchant).toHaveCount(0);
+  const before = await storedWorkspace(page);
+
+  await pageLink(page, "Statement imports").click();
+  const next = sampleWithText("Fresh Market", "Corner Store").toString("latin1")
+    .replace("05/09/2026", "06/09/2026").replace("1,250.00", "1,450.00");
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await button(page, "Preview transactions").click();
+  const tagging = page.getByRole("dialog", { name: "Tag statement transactions" });
+  await button(tagging, "Remove tag Main bank").click();
+  await tagging.getByRole("combobox", { name: "Tags for selected rows" }).fill("Current account");
+  await button(tagging, "Add tag “Current account”").click();
+  await acceptStatementTags(page);
+
+  const incoming = transactionRows(review(page)).filter({ hasText: "Statement: Corner Store" });
+  const editor = page.getByRole("dialog", { name: "Edit preview transaction" });
+  await button(incoming, "Edit").click();
+  await editor.getByLabel("Title", { exact: true }).fill("Current draft");
+  await button(editor, "Save preview edit").click();
+  await expect(editor).toHaveCount(0);
+  const staged = await storedWorkspace(page);
+
+  await page.setViewportSize({ width: 320, height: 750 });
+  const historyDialog = page.getByRole("dialog", { name: "Previous expenses" });
+  const previous = historyDialog.getByRole("article", { name: "Family groceries" });
+  await button(incoming, "Neighbourhood Market").click();
+  await expect(historyDialog.getByRole("article")).toHaveCount(1);
+  await expect(previous).toContainText("Weeknight ingredients");
+  await expect(previous).toContainText("06:35 PM");
+  await expect(previous).toContainText("1,250.00");
+  await expect(previous).toContainText("Food");
+  await expect(previous).toContainText("Dinner");
+  await expect(historyDialog.getByText("Current draft", { exact: true })).toHaveCount(0);
+  await button(previous, "Use this").click();
+  await expect(historyDialog).toHaveCount(0);
+  await expect(editor.getByLabel("Title", { exact: true })).toHaveValue("Family groceries");
+  await expect(editor.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Weeknight ingredients");
+  await expect(editor.getByRole("combobox", { name: "Category" })).toHaveValue("Food");
+  await expect(editor.locator(".merchant-labels .tag-pill")).toHaveText(["Dinner", "Current account"]);
+  await expect(editor.getByRole("group", { name: "Time", exact: true }).getByRole("textbox", { name: "Hour" })).toHaveValue("12");
+  await expect(editor.locator(".transaction-statement-facts")).toContainText(/06 Sept? 2026/);
+  await expect(editor.locator(".transaction-statement-facts")).toContainText("1,450.00");
+  expect(await storedWorkspace(page)).toEqual(staged);
+  await button(editor, "Save preview edit").click();
+  await expect(incoming.getByText("Family groceries", { exact: true })).toBeVisible();
+  expect((await storedWorkspace(page)).transactionHistory).toEqual(before.transactionHistory);
+});
+
+test("reimporting the same PDF under another filename is idempotent and parser names remain unique", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+  await uploadPdf(page, "renamed.pdf", sample);
+  await previewStatement(page, true);
+  await expect(review(page).getByRole("cell", { name: "Confirmed duplicate" })).toHaveCount(6);
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toContainText("Ignored 6 duplicates.");
+  expect((await storedWorkspace(page)).imports).toEqual(before.imports);
+  expect((await storedWorkspace(page)).transactionHistory).toEqual(before.transactionHistory);
 
   const form = await addParserForm(page);
   await form.getByLabel("Parser name").fill(" ＭＡＩＮ ＢＡＮＫ ");
@@ -265,83 +990,136 @@ test("duplicates are rejected by parser name or PDF content, even if the PDF was
   expect((await storedWorkspace(page)).imports).toHaveLength(1);
 });
 
-test("discards the import without saving and clears the preview when the file changes", async ({ page }) => {
-  await addParser(page, "Main bank");
+test("restores a cumulative review after reload and rejects the batch only after confirmation", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+  await uploadPdf(page, "next.pdf", sampleWithText("Fresh Market", "Corner Store"));
+  await previewStatement(page);
+  const first = await storedWorkspace(page);
+  await addParser(page, "Second bank", parserCode.replaceAll(primaryIssuer, otherIssuer));
   await pageLink(page, "Statement imports").click();
-  await uploadPdf(page, "statement.pdf", sample);
+  await uploadPdf(page, "another.pdf", sampleWithText(primaryIssuer, otherIssuer));
+  await expect(transactionRows(review(page))).toHaveCount(6);
   await previewStatement(page);
-  await expect(review(page).getByRole("heading")).toBeFocused();
-  await button(review(page), "Discard import").click();
-  await expect(review(page)).toHaveCount(0);
-  await expect(button(page, "Preview transactions")).toBeFocused();
-  await expect(button(page, "Choose PDF")).toBeVisible();
-  expect((await storedWorkspace(page)).imports).toEqual([]);
+  await expect(transactionRows(review(page))).toHaveCount(12);
+  const staged = await storedWorkspace(page);
+  expect(staged.pendingImport.statements[0]).toEqual(first.pendingImport.statements[0]);
+  expect(staged.imports).toEqual(before.imports);
 
-  await uploadPdf(page, "statement.pdf", sample);
-  await previewStatement(page);
-  await uploadPdf(page, "changed.pdf", sample);
+  await page.reload();
+  await expect(transactionRows(review(page))).toHaveCount(12);
+  await expect(review(page).locator(".preview-heading p")).toHaveText("next.pdf · another.pdf");
+  await expect(review(page).getByRole("table")).not.toContainText(/next\.pdf|another\.pdf/);
+  expect((await storedWorkspace(page)).pendingImport).toEqual(staged.pendingImport);
+
+  await button(review(page), "Reject import").click();
+  const dialog = page.getByRole("dialog", { name: "Reject pending import?" });
+  await button(dialog, "Cancel").click();
+  await expect(transactionRows(review(page))).toHaveCount(12);
+  await button(review(page), "Reject import").click();
+  await button(dialog, "Reject import").click();
   await expect(review(page)).toHaveCount(0);
-  expect((await storedWorkspace(page)).imports).toEqual([]);
+  await expect(button(page, "Choose PDF")).toBeVisible();
+  const after = await storedWorkspace(page);
+  expect(after.pendingImport).toBeUndefined();
+  expect(after.imports).toEqual(before.imports);
+  expect(after.parsers).toEqual(staged.parsers);
 });
 
-test("keeps the preview on a storage error and allows a clean retry", async ({ page }) => {
-  await addParser(page, "Main bank");
+test("keeps a failed batch save in review across reload and commits both statements on retry", async ({ page }) => {
+  const code = parserCode.replace("return { date, description, amount", 'return { spentFrom: "Main bank", date, description, amount');
+  await addParser(page, "Main bank", code);
   await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  await uploadPdf(page, "second.pdf", sampleWithText("Fresh Market", "Corner Store"));
+  await previewStatement(page);
+  await expect(transactionRows(review(page))).toHaveCount(12);
+  const { pendingImport } = await storedWorkspace(page);
+  expect(pendingImport.statements[0].originalParsedData.transactions[0]).toMatchObject({
+    spentFrom: "Main bank", description: "Salary credit",
+  });
+  expect(pendingImport.statements[0].transactions[0]).not.toHaveProperty("spentFrom");
+
   await page.evaluate((key) => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (name, value) {
       if (name === key) throw new DOMException("Storage is full", "QuotaExceededError");
       return original.call(this, name, value);
     };
-    window.restoreStorage = () => { Storage.prototype.setItem = original; };
   }, STORAGE_KEY);
 
-  await uploadPdf(page, "statement.pdf", sample);
-  await previewStatement(page);
   await button(review(page), "Save transactions").click();
   await expect(review(page).getByRole("alert")).toContainText("The import could not be saved");
-  await expect(transactionRows(review(page))).toHaveCount(6);
-  expect((await storedWorkspace(page)).imports).toEqual([]);
+  expect(await storedWorkspace(page)).toMatchObject({ imports: [], pendingImport });
 
-  await page.evaluate(() => window.restoreStorage());
+  await page.reload();
+  await expect(transactionRows(review(page))).toHaveCount(12);
   await button(review(page), "Save transactions").click();
-  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
-  await pageLink(page, "Parser Library").click();
-  await expect(library(page).getByRole("link", { name: "Main bank 6 transactions" })).toHaveCount(1);
+  await expect(page.getByRole("status")).toHaveText("Saved 7 transactions from 2 statements. Ignored 5 duplicates.");
+  const savedWorkspace = await storedWorkspace(page);
+  expect(savedWorkspace.pendingImport).toBeUndefined();
+  expect(savedWorkspace.imports.map(({ id }) => id)).toEqual(pendingImport.statements.map(({ id }) => id).reverse());
+  expect(savedWorkspace.imports[1].originalParsedData).toEqual(pendingImport.statements[0].originalParsedData);
+  await pageLink(page, "Parsers").click();
+  await expect(library(page).getByRole("link", { name: "Main bank 12 transactions" })).toHaveCount(1);
 });
 
-test("simultaneous saves with different parsers create just one import of a PDF", async ({ page, context }) => {
+test("simultaneous staging with different parsers adds a PDF once to the shared review", async ({ page, context }) => {
   await addParser(page, "Main bank");
   await addParser(page, "Second parser");
   await pageLink(page, "Statement imports").click();
   const other = await context.newPage();
   await other.goto("/");
   await Promise.all([page, other].map((tab) => uploadPdf(tab, "statement.pdf", sample)));
+  await Promise.all([page, other].map((tab) => button(tab, "Preview transactions").click()));
+  await Promise.all([page, other].map((tab) => expect(tab.getByRole("region", { name: "Choose a parser" })).toBeVisible()));
   await Promise.all([[page, "Main bank"], [other, "Second parser"]].map(async ([tab, name]) => {
-    await button(tab, "Preview transactions").click();
     await button(tab.getByRole("region", { name: "Choose a parser" }), name).click();
+    await acceptStatementTags(tab);
     await expect(review(tab)).toBeVisible();
   }));
-  await Promise.all([
-    button(review(page), "Save transactions").click(),
-    button(review(other), "Save transactions").click(),
-  ]);
 
   await expect.poll(async () => {
-    const alerts = await Promise.all(
-      [page, other].map((tab) => tab.getByRole("alert").allTextContents()),
+    const statuses = await Promise.all(
+      [page, other].map((tab) => tab.getByRole("status").allTextContents()),
     );
-    return alerts.flat();
-  }).toEqual([expect.stringContaining("This PDF has already been imported.")]);
+    return statuses.flat();
+  }).toEqual([expect.stringContaining("This statement is already in the pending review.")]);
+  expect((await storedWorkspace(page)).pendingImport.statements).toHaveLength(1);
+  await button(review(page), "Save transactions").click();
+  await expect(review(page)).toHaveCount(0);
+  await expect(review(other)).toHaveCount(0);
   const workspace = await storedWorkspace(page);
   expect(workspace.imports).toHaveLength(1);
   const winner = workspace.parsers.find(({ id }) => id === workspace.imports[0].parserId);
   for (const tab of [page, other]) {
     await tab.goto("/#transactions");
     await expect(transactionRows(saved(tab))).toHaveCount(6);
-    await pageLink(tab, "Parser Library").click();
+    await pageLink(tab, "Parsers").click();
     await expect(library(tab).getByRole("link", { name: `${winner.name} 6 transactions` })).toHaveCount(1);
   }
+});
+
+test("does not reject statements added in another tab after the confirmation opens", async ({ page, context }) => {
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  await button(review(page), "Reject import").click();
+  const dialog = page.getByRole("dialog", { name: "Reject pending import?" });
+
+  const other = await context.newPage();
+  await other.goto("/");
+  await uploadPdf(other, "another.pdf", sampleWithText("Fresh Market", "Corner Store"));
+  await previewStatement(other);
+  await expect(transactionRows(review(other))).toHaveCount(12);
+
+  await button(dialog, "Reject import").click();
+  await expect(dialog.getByRole("alert")).toContainText("The pending import changed in another tab.");
+  await button(dialog, "Cancel").click();
+  await expect(transactionRows(review(page))).toHaveCount(12);
+  expect((await storedWorkspace(page)).imports).toEqual([]);
 });
 
 test("accepts a dropped PDF on a narrow viewport without widening the page", async ({ page }) => {
@@ -367,19 +1145,30 @@ test("accepts a dropped PDF on a narrow viewport without widening the page", asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test("opens all workspace pages from the navigation at mobile width and restores direct links", async ({ page }) => {
+test("groups sidebar links and opens all workspace pages at mobile width", async ({ page }) => {
+  const navigation = page.getByRole("navigation", { name: "Workspace" });
+  const links = navigation.getByRole("link");
+  await expect(links.first()).toHaveAccessibleName("Statement imports");
+  await expect(links.first()).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("group", { name: "Transactions" }).getByRole("link"))
+    .toHaveText(["Expenses", "Credits"], { useInnerText: true });
+  await expect(navigation.getByRole("group", { name: "Library" }).getByRole("link"))
+    .toHaveText(["Merchants", "Categories & Tags", "Parsers"], { useInnerText: true });
+  await expect(links.last()).toHaveAccessibleName("Backups");
   await page.setViewportSize({ width: 320, height: 750 });
-  for (const [name, empty] of [
+  for (const [name, empty, title = name] of [
+    ["Statement imports", "Import a statement"],
     ["Expenses", "No saved expenses yet"],
+    ["Credits", "No saved credits yet"],
     ["Merchants", "No merchants yet"],
     ["Categories & Tags", "No categories yet."],
-    ["Parser Library", "No saved parsers yet"],
-    ["Statement imports", "Import a statement"],
+    ["Parsers", "No saved parsers yet", "Parser Library"],
+    ["Backups", "Download a full backup", "Export workspace"],
   ]) {
     const link = pageLink(page, name);
     await link.click();
     await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
     await expect(page.getByText(empty, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   }
@@ -434,18 +1223,25 @@ test.describe("touch layout", () => {
     await (await chooserEvent).setFiles({ name: filename, mimeType: "application/pdf", buffer: sample });
     await expect(page.getByText(filename, { exact: true })).toBeVisible();
     await button(page, "Preview transactions").tap();
+    await acceptStatementTags(page);
     await expect(transactionRows(review(page))).toHaveCount(6);
-    const previewHeading = review(page).getByRole("heading");
+    const previewHeading = review(page).getByRole("heading", { name: "Preview transactions", exact: true });
     await expect(previewHeading).toBeFocused();
     expect((await previewHeading.boundingBox()).y).toBeLessThan(100);
+    const save = button(review(page), "Save transactions");
+    await expect(save).toBeInViewport();
+    const saveBounds = await save.boundingBox();
+    expect(saveBounds.height).toBeGreaterThanOrEqual(44);
+    expect(saveBounds.y + saveBounds.height).toBeLessThan((await navigation.boundingBox()).y);
     await expect(transactionRows(review(page)).first()).toHaveCSS("display", "grid");
-    await expect(transactionRows(review(page)).first().getByText("Balance", { exact: true })).toBeVisible();
+    await expect(transactionRows(review(page)).first().getByText("Category", { exact: true })).toBeVisible();
+    await expect(transactionRows(review(page)).first().getByText("Tags", { exact: true })).toBeVisible();
     await button(review(page), "JSON").tap();
     await expect(review(page).getByLabel("Transaction JSON")).toContainText(filename);
     await expectNoHorizontalScrolling(page, 320);
-    await button(review(page), "Save transactions").tap();
+    await save.tap();
     await expect(page.getByRole("status")).toHaveText(`Saved 6 transactions under ${name}.`);
-    await pageLink(page, "Parser Library").tap();
+    await pageLink(page, "Parsers").tap();
     await parser.getByRole("link", { name: `${name} 6 transactions` }).tap();
     await expect(transactionRows(saved(page))).toHaveCount(6);
     await expectNoHorizontalScrolling(page, 320);
@@ -490,7 +1286,7 @@ test("lists all saved debits as expenses and leaves credits in the transaction a
 
   const expenses = page.getByRole("region", { name: "All expenses" });
   await expect(transactionRows(expenses)).toHaveCount(8);
-  await expect(expenses.getByText("₹9,138.00", { exact: true })).toBeVisible();
+  await expect(expenses.getByText("Rs. 9,138.00", { exact: true })).toBeVisible();
   await expect(expenses.getByRole("cell", { name: "Salary credit" })).toHaveCount(0);
   await expect(expenses.getByRole("cell", { name: "Online purchase refund" })).toHaveCount(0);
   await expect(expenses.getByRole("columnheader", { name: "Statement", exact: true })).toHaveCount(0);
@@ -560,7 +1356,7 @@ test("lists all saved debits as expenses and leaves credits in the transaction a
   await expect(saved(page).getByRole("cell", { name: "Salary credit" })).toHaveCount(2);
 });
 
-test("counts exact overlaps one-to-one in spending and preserves all statement rows", async ({ page }) => {
+test("reconciles overlaps by account, time and reference and keeps the statement evidence", async ({ page }) => {
   await addParser(page, "Main bank", `${parserCode.replace("function parseStatement(", "function parseFixture(")}
     function parseStatement(pages) {
       const statement = parseFixture(pages);
@@ -569,45 +1365,197 @@ test("counts exact overlaps one-to-one in spending and preserves all statement r
       const exact = { ...row, time: "09:30:00", reference: "000123" };
       const marker = statement.transactions[2].description;
       const transactions = marker === "Mobile Bill"
-        ? [exact, exact, { ...exact, time: "16:45:00" }, { ...exact, reference: "000456" },
-          { ...exact, balance: "60000.00" }, row]
+        ? [exact, { ...exact, time: "16:45:00", balance: "62500.00" },
+          { ...exact, reference: "000456", balance: "61250.00" }, row]
         : marker === "MOBILE BILL" ? [exact] : [exact, row];
       return { ...statement, accountId: marker === "MOBILE BILL" ? "test-account-02" : "test-account-01", transactions };
     }
   `);
   await pageLink(page, "Statement imports").click();
 
-  for (const [name, pdf, rowCount] of [
-    ["first.pdf", sample, 2],
-    ["overlap.pdf", sampleWithText("Mobile bill", "Mobile Bill"), 6],
-    ["other-account.pdf", sampleWithText("Mobile bill", "MOBILE BILL"), 1],
+  for (const [name, pdf, rowCount, newCount] of [
+    ["first.pdf", sample, 2, 2],
+    ["overlap.pdf", sampleWithText("Mobile bill", "Mobile Bill"), 4, 2],
+    ["other-account.pdf", sampleWithText("Mobile bill", "MOBILE BILL"), 1, 1],
   ]) {
     await uploadPdf(page, name, pdf);
     await previewStatement(page);
     await expect(transactionRows(review(page))).toHaveCount(rowCount);
     await button(review(page), "Save transactions").click();
-    await expect(page.getByRole("status")).toContainText(`Saved ${rowCount} transaction`);
+    await expect(page.getByRole("status")).toContainText(`Saved ${newCount} transaction`);
   }
 
   const { imports } = await storedWorkspace(page);
-  expect(imports.map(({ transactions }) => transactions.length)).toEqual([1, 6, 2]);
+  expect(imports.map(({ transactions }) => transactions.length)).toEqual([1, 4, 2]);
   expect(imports[1].transactions[0]).toMatchObject({ time: "09:30:00", reference: "000123" });
-  expect(imports[1].transactions[0]).toEqual(imports[1].transactions[1]);
 
   await pageLink(page, "Expenses").click();
   await page.reload();
   const expenses = page.getByRole("region", { name: "All expenses" });
-  await expect(transactionRows(expenses)).toHaveCount(8);
-  await expect(expenses.getByText("₹10,000.00", { exact: true })).toBeVisible();
-  await expect(expenses.getByText("16:45:00", { exact: true })).toHaveCount(1);
+  await expect(transactionRows(expenses)).toHaveCount(5);
+  await expect(expenses.getByText("Rs. 6,250.00", { exact: true })).toBeVisible();
+  await expect(expenses.getByText("04:45 PM", { exact: true })).toHaveCount(1);
 
   await pageLink(page, "Merchants").click();
   const market = page.getByRole("row", { name: /Fresh Market/ });
-  await expect(market.getByRole("cell", { name: "8", exact: true })).toBeVisible();
-  await expect(market.getByRole("cell", { name: "₹10,000.00" })).toBeVisible();
+  await expect(market.getByRole("cell", { name: "5", exact: true })).toBeVisible();
+  await expect(market.getByRole("cell", { name: "Rs. 6,250.00" })).toBeVisible();
 
   await page.goto("/#transactions");
-  await expect(transactionRows(saved(page))).toHaveCount(9);
+  await expect(transactionRows(saved(page))).toHaveCount(7);
+  await saved(page).getByRole("link", { name: "Manage individual statements" }).click();
+  const statements = page.getByRole("region", { name: "Saved statement files" });
+  const first = statements.getByRole("listitem").filter({ hasText: "first.pdf" });
+  await first.getByRole("link", { name: "View rows" }).click();
+  await expect(transactionRows(saved(page))).toHaveCount(2);
+  await saved(page).getByRole("link", { name: "Back to saved statements" }).click();
+  await button(first, "Delete statement").click();
+  await button(page.getByRole("dialog", { name: "Delete statement “first.pdf”?" }), "Delete statement").click();
+  await expect(first).toHaveCount(0);
+  const remaining = await storedWorkspace(page);
+  expect(remaining.imports).toEqual(imports.slice(0, 2));
+  expect(remaining.transactionHistory).toHaveLength(5);
+  expect(remaining.transactionHistory.flatMap(({ sourceIds }) => sourceIds).every((id) => !id.startsWith(`${imports[2].id}:`))).toBe(true);
+  await pageLink(page, "Expenses").click();
+  await expect(transactionRows(expenses)).toHaveCount(5);
+});
+
+test("deletes parser and merchant profiles without losing saved statement rows or expenses", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+
+  await pageLink(page, "Parsers").click();
+  await button(library(page).getByRole("article", { name: "Main bank" }), "Delete parser").click();
+  await button(page.getByRole("dialog", { name: "Delete parser “Main bank”?" }), "Delete parser").click();
+  await expect(library(page).getByText("No saved parsers yet")).toBeVisible();
+  expect(await storedWorkspace(page)).toEqual({ ...before, parsers: [] });
+  await page.goto("/#transactions");
+  await page.getByLabel("Filter by parser").selectOption({ label: "Main bank" });
+  await expect(transactionRows(saved(page))).toHaveCount(6);
+
+  await pageLink(page, "Merchants").click();
+  const market = page.getByRole("row", { name: /Fresh Market/ });
+  await button(market, "Delete merchant").click();
+  await button(page.getByRole("dialog", { name: "Delete merchant “Fresh Market”?" }), "Delete merchant").click();
+  await expect(market).toHaveCount(0);
+  await pageLink(page, "Expenses").click();
+  const expenses = page.getByRole("region", { name: "All expenses" });
+  await expect(transactionRows(expenses)).toHaveCount(4);
+  await expenses.getByLabel("Search expenses").fill("Fresh Market");
+  const expense = transactionRows(expenses).filter({ hasText: "Fresh Market" });
+  await expect(expense).toHaveCount(1);
+  await expect(button(expense, "Edit expense")).toBeVisible();
+  await button(expense, "Show details for Fresh Market").click();
+  await expect(expense.getByText("Unassigned", { exact: true })).toBeVisible();
+  const after = await storedWorkspace(page);
+  expect(after.imports).toEqual(before.imports);
+  expect(after.transactionHistory).toEqual(before.transactionHistory.map((transaction) =>
+    transaction.merchantId === before.merchants.find(({ name }) => name === "Fresh Market").id
+      ? { ...transaction, merchantId: null } : transaction,
+  ));
+});
+
+test("blocks ambiguous date-only overlaps and preserves a one-to-one decision across reload", async ({ page }) => {
+  const code = `${parserCode.replace("function parseStatement(", "function parseFixture(")}
+    function parseStatement(pages) {
+      const statement = parseFixture(pages);
+      if (!statement) return null;
+      const row = { ...statement.transactions[1], balance: null };
+      return { ...statement, transactions: [row, row] };
+    }
+  `;
+  await addParser(page, "Main bank", code);
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "first.pdf", sample);
+  await previewStatement(page);
+  await expect(review(page).getByRole("cell", { name: "New transaction" })).toHaveCount(2);
+  await uploadPdf(page, "overlap.pdf", sampleWithText("Mobile bill", "Mobile Bill"));
+  await previewStatement(page);
+  const save = button(review(page), "Save transactions");
+  const conflicts = review(page).getByRole("button", { name: "Resolve conflict" });
+  await expect(conflicts).toHaveCount(2);
+  await expect(save).toBeDisabled();
+  expect((await storedWorkspace(page)).transactionHistory).toEqual([]);
+
+  const disputed = transactionRows(review(page)).filter({ has: page.getByRole("button", { name: "Resolve conflict" }) }).first();
+  await button(disputed, "Edit").click();
+  const edit = page.getByRole("dialog", { name: "Edit preview transaction" });
+  await expect(edit.getByRole("complementary", { name: "Review checklist" })).toContainText("Use Resolve conflict");
+  await edit.getByLabel("Title", { exact: true }).fill("Reviewed purchase");
+  await button(edit, "Save preview edit").click();
+  await expect(conflicts).toHaveCount(2);
+  await expect(save).toBeDisabled();
+
+  await conflicts.first().click();
+  const dialog = page.getByRole("dialog", { name: "Resolve statement conflict" });
+  await expect(dialog.getByText(/first\.pdf · Row/)).toHaveCount(2);
+  await dialog.getByRole("radio", { name: /first\.pdf · Row 1/ }).check();
+  await button(dialog, "Save decision").click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(conflicts).toHaveCount(0);
+  await expect(review(page).getByRole("cell", { name: "Confirmed duplicate" })).toHaveCount(2);
+  await save.click();
+  await expect(page.getByRole("status")).toHaveText("Saved 2 transactions from 2 statements. Ignored 2 duplicates.");
+  const { transactionHistory, imports } = await storedWorkspace(page);
+  expect(transactionHistory.map(({ sourceIds }) => sourceIds.length)).toEqual([2, 2]);
+  expect(transactionHistory[0]).toMatchObject({ title: "Reviewed purchase", enriched: true, timeSource: "actual" });
+  expect(Object.values(imports[0].reconciliationDecisions)).toEqual([transactionHistory[0].id]);
+});
+
+test("excludes unresolved preview rows without changing saved transactions or importing them on replay", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const before = await storedWorkspace(page);
+  const next = sampleWithText("Fresh Market", "Fresh Marker").toString("latin1").replace("05/09/2026", "06/09/2026");
+  const pdf = Buffer.from(next, "latin1");
+  await uploadPdf(page, "next.pdf", pdf);
+  await previewStatement(page);
+
+  const section = review(page);
+  const row = transactionRows(section).filter({ hasText: "Fresh Marker" });
+  const save = button(section, "Save transactions");
+  await expect(button(row, "Review merchant match")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await button(row, "Exclude row").click();
+  await expect(row).toContainText("Excluded from import");
+  await expect(transactionRows(section).last()).toContainText("Fresh Marker");
+  await expect(row).toHaveCSS("background-color", "rgb(250, 228, 233)");
+  await expect(row.getByText("Excluded from import", { exact: true })).toHaveCSS("color", "rgb(141, 28, 50)");
+  await expect(button(row, "Review merchant match")).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  await button(row, "Include row").click();
+  await expect(save).toBeDisabled();
+  await button(row, "Exclude row").click();
+  await expect(save).toBeEnabled();
+
+  await page.reload();
+  await section.getByLabel("Review rows").selectOption({ label: "Excluded rows (1)" });
+  await expect(transactionRows(section)).toHaveCount(1);
+  await expect(button(row, "Include row")).toBeVisible();
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Ignored 5 duplicates. Excluded 1 row.");
+  const after = await storedWorkspace(page);
+  expect(after.merchants).toEqual(before.merchants);
+  expect(after.transactionHistory.map(({ id }) => id)).toEqual(before.transactionHistory.map(({ id }) => id));
+  expect(after.imports[0].excludedRowIndexes).toEqual([1]);
+  expect(after.imports[0].originalParsedData.transactions[1].description).toBe("Fresh Marker");
+  const newId = after.imports[0].id;
+  expect(after.transactionHistory.flatMap(({ sourceIds }) => sourceIds)).not.toContain(`${newId}:1`);
+  expect(after.transactionHistory.flatMap(({ sourceIds }) => sourceIds)).toContain(`${newId}:2`);
+  await page.goto("/#transactions");
+  await expect(transactionRows(saved(page))).toHaveCount(11);
+  await expect(saved(page).getByText("Fresh Marker", { exact: true })).toHaveCount(0);
+
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "renamed.pdf", pdf);
+  await previewStatement(page, true);
+  await expect(transactionRows(section)).toHaveCount(5);
+  await expect(row).toHaveCount(0);
+  await button(transactionRows(section).filter({ hasText: "Mobile bill" }), "Exclude row").click();
+  await expect(section.getByText("Excluded from import", { exact: true })).toBeVisible();
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Ignored 4 duplicates. Excluded 1 row.");
+  expect(await storedWorkspace(page)).toEqual(after);
 });
 
 test("searches expense descriptions, parser names and PDFs, and sorts by date and amount", async ({ page }) => {
@@ -619,7 +1567,7 @@ test("searches expense descriptions, parser names and PDFs, and sorts by date an
   await search.fill("  fReSh   MARKET  ");
   await expect(transactionRows(expenses)).toHaveCount(1);
   await expect(expenses.getByRole("cell", { name: "Fresh Market" })).toBeVisible();
-  await expect(expenses.getByText("₹1,250.00", { exact: true })).toBeVisible();
+  await expect(expenses.getByText("Rs. 1,250.00", { exact: true })).toBeVisible();
   await expect(search).toBeFocused();
 
   for (const value of ["MAIN bank", "statement.pdf"]) {
@@ -672,202 +1620,234 @@ test("filters by transaction month, parser and merchant and recalculates spendin
   await expect(transactionRows(table)).toHaveCount(4);
   await expect(table.getByRole("cell", { name: "Fresh Market" })).toBeVisible();
   await expect(table.getByRole("cell", { name: "Corner Store" })).toHaveCount(0);
-  await expect(page.getByText("₹4,569.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("Rs. 4,569.00", { exact: true })).toBeVisible();
 
   await month.selectOption({ label: "October 2026" });
   await parser.selectOption({ label: "Main bank" });
   await expect(page.getByText("No matching expenses")).toBeVisible();
   await parser.selectOption({ label: "Household bank" });
   await merchant.selectOption({ label: "Corner Store" });
+  const merchantId = await merchant.inputValue();
   await expect(transactionRows(table)).toHaveCount(1);
-  await expect(page.getByText("₹1,250.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("Rs. 1,250.00", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   await page.reload();
   await expect(month).toHaveValue("2026-10");
-  await expect(merchant).toHaveValue("corner store");
+  await expect(merchant).toHaveValue(merchantId);
   await expect(transactionRows(table)).toHaveCount(1);
   await button(filters, "Reset").click();
   await expect(transactionRows(table)).toHaveCount(8);
-  await expect(page.getByText("₹9,138.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("Rs. 9,138.00", { exact: true })).toBeVisible();
 });
 
 test("groups merchant descriptions, sums spending, and opens the linked expenses", async ({ page }) => {
   await saveNewParser(page, "Main bank");
-  await uploadPdf(page, "next.pdf", sampleWithText("Fresh Market", "FRESH MARKET"));
-  await button(page, "Preview transactions").click();
+  const next = sampleWithText("Fresh Market", "FRESH MARKET").toString("latin1").replace("05/09/2026", "06/09/2026");
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await previewStatement(page);
   await button(review(page), "Save transactions").click();
-  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
+  await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under Main bank. Ignored 5 duplicates.");
   await pageLink(page, "Merchants").click();
 
   const directory = page.getByRole("region", { name: "Merchant directory" });
-  await expect(transactionRows(directory)).toHaveCount(4);
+  await expect(transactionRows(directory)).toHaveCount(6);
   const market = directory.getByRole("row", { name: /fresh market/i });
   await expect(market.getByRole("cell", { name: "2", exact: true })).toBeVisible();
-  await expect(market.getByRole("cell", { name: "₹2,500.00" })).toBeVisible();
+  await expect(market.getByRole("cell", { name: "Rs. 2,500.00" })).toBeVisible();
   await market.getByRole("cell", { name: "2", exact: true }).click();
   const details = market.getByRole("region", { name: "Details for Fresh Market" });
   await expect(details).toBeVisible();
-  await expect(transactionRows(directory)).toHaveCount(4);
+  await expect(transactionRows(directory)).toHaveCount(6);
   await details.getByRole("link", { name: "View expenses" }).click();
-  await expect(page).toHaveURL(/#expenses\?merchant=fresh%20market$/);
+  await expect(page).toHaveURL(/#expenses\?merchant=merchant%3A/);
   const expenses = page.getByRole("region", { name: /expenses at fresh market/i });
   await expect(transactionRows(expenses)).toHaveCount(2);
   await page.reload();
   await expect(transactionRows(expenses)).toHaveCount(2);
   await page.getByRole("link", { name: "Show all expenses" }).click();
-  await expect(transactionRows(page.getByRole("region", { name: "All expenses" }))).toHaveCount(8);
+  await expect(transactionRows(page.getByRole("region", { name: "All expenses" }))).toHaveCount(5);
 });
 
-test("expands and edits shared merchant details in modal forms on both pages", async ({ page }) => {
+test("edits merchant defaults, aliases and custom fields separately from transaction data", async ({ page }) => {
   await saveNewParser(page, "Main bank");
-  await uploadPdf(page, "second.pdf", sampleWithText("Mobile bill", "MOBILE BILL"));
+  await uploadPdf(page, "second.pdf", sampleWithText("05/09/2026", "06/09/2026"));
   await previewStatement(page);
   await button(review(page), "Save transactions").click();
-  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Main bank.");
+  await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under Main bank. Ignored 5 duplicates.");
   await page.setViewportSize({ width: 320, height: 750 });
   await pageLink(page, "Merchants").click();
   const directory = page.getByRole("region", { name: "Merchant directory" });
 
   const market = directory.getByRole("row", { name: /Fresh Market/ });
-  const collapsedHeight = (await market.boundingBox()).height;
-  await expect(market.getByTitle("Additional merchant details")).toHaveCount(0);
   await button(market, "Show details for Fresh Market").click();
-  let details = market.getByRole("region", { name: "Details for Fresh Market" });
-  await expect(details.locator("dl")).toHaveText("TitleFresh Market");
-  await expect(transactionRows(directory)).toHaveCount(4);
-  expect((await market.boundingBox()).height).toBeGreaterThan(collapsedHeight);
   await button(market, "Edit merchant").click();
   const modal = page.getByRole("dialog", { name: "Edit merchant" });
   const form = modal.getByRole("form", { name: "Edit merchant" });
-  expect(await modal.evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
-  await expect(form.getByLabel("Title", { exact: true })).toBeFocused();
-  await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Fresh Market");
-  await expect(form.getByLabel("Nickname (optional)")).toHaveValue("");
-  await form.getByLabel("Title", { exact: true }).fill("Fresh Market India");
-  await form.getByLabel("Nickname (optional)").fill("Groceries");
+  await form.getByLabel("Nickname", { exact: true }).fill("Groceries");
+  await form.getByLabel("Default transaction title").fill("Weekly groceries");
+  await form.getByLabel("Default transaction description").fill("Vegetables and fruit");
+  const alias = form.getByLabel("Merchant aliases");
+  await alias.fill("Mobile bill");
+  await alias.press("Enter");
+  await button(form, "Save merchant").click();
+  await expect(form.getByRole("alert")).toContainText("already identifies Mobile bill");
+  await button(form, "Remove alias Mobile bill").click();
+  await alias.fill("Fresh Market India");
+  await alias.press("Enter");
   await button(form, "Add field").click();
   await form.getByLabel("Field name 1").fill("Location");
   await form.getByLabel("Field value 1").fill("Kochi");
-  await button(form, "Add field").click();
-  await form.getByLabel("Field name 2").fill("Department");
-  await form.getByLabel("Field value 2").fill("Food");
   await button(form, "Save merchant").click();
   await expect(modal).toHaveCount(0);
-
-  details = directory.getByRole("region", { name: "Details for Groceries" });
-  await expect(details.locator("dl")).toHaveCount(1);
-  await expect(details.locator(".merchant-values dt")).toHaveText(["Title", "Merchant", "Location", "Department"]);
-  await expect(details.locator("dd")).toHaveText(["Groceries", "Fresh Market India", "Kochi", "Food"]);
-  const fieldPositions = await details.locator(".merchant-values > div").evaluateAll((fields) => fields.map((field) => ({
-    label: field.querySelector("dt").getBoundingClientRect().toJSON(),
-    value: field.querySelector("dd").getBoundingClientRect().toJSON(),
-    labelWeight: getComputedStyle(field.querySelector("dt")).fontWeight,
-    valueWeight: getComputedStyle(field.querySelector("dd")).fontWeight,
-  })));
-  for (const { label, value, labelWeight, valueWeight } of fieldPositions) {
-    expect(value.x).toBe(label.x);
-    expect(value.top).toBeGreaterThan(label.bottom);
-    expect(labelWeight).toBe("700");
-    expect(valueWeight).toBe("400");
-  }
-  expect(fieldPositions[1].label.x).toBeGreaterThan(fieldPositions[0].label.x);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  await button(directory, "Hide details for Groceries").click();
-  await expect(details).toHaveCount(0);
-  await expect(button(directory, "Show details for Groceries").getByTitle("Additional merchant details")).toBeVisible();
-
   await page.reload();
   await button(directory, "Show details for Groceries").click();
+  const details = directory.getByRole("region", { name: "Details for Groceries" });
+  await expect(details.locator("dd")).toHaveText([
+    "Groceries", "Fresh Market", "Weekly groceries", "Vegetables and fruit", "Fresh Market India", "Kochi",
+  ]);
   await details.getByRole("link", { name: "View expenses" }).click();
   const expenses = page.getByRole("region", { name: "Expenses at Groceries" });
   await expect(button(expenses, "Show details for Groceries")).toHaveCount(2);
-  await expect(expenses.getByTitle("Additional merchant details")).toHaveCount(2);
-  await expect(page).toHaveURL(/merchant=fresh%20market$/);
+  await expect(expenses.getByText("Weekly groceries", { exact: true })).toHaveCount(0);
   const expenseRow = transactionRows(expenses).first();
-  await expenseRow.getByRole("cell", { name: "−₹1,250.00" }).click();
-  const expenseDetails = expenses.getByRole("region", { name: "Details for Groceries" });
-  const expenseFields = expenseDetails.locator("dl").first().locator("dd");
-  await expect(expenseFields).toHaveText(["Groceries", "Fresh Market India", "Kochi", "Food"]);
-  await expect(expenseDetails.getByText("Statement description:", { exact: true })).toBeVisible();
-  await expect(expenseDetails.getByText("Fresh Market", { exact: true })).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 750 });
-  const amountCell = await expenseRow.locator(".amount").boundingBox();
-  const editIcon = await button(expenseRow, "Edit expense").boundingBox();
-  expect(editIcon.x - amountCell.x - amountCell.width).toBeGreaterThanOrEqual(24);
-  expect((await expenseDetails.getByText("Department", { exact: true }).boundingBox()).x).toBeGreaterThan(amountCell.x);
-  await page.setViewportSize({ width: 320, height: 750 });
-
   await button(expenseRow, "Edit expense").click();
-  const expenseModal = page.getByRole("dialog", { name: "Edit expense" });
-  const expenseForm = expenseModal.getByRole("form", { name: "Edit expense" });
-  expect(await expenseModal.evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
-  const beforeCancel = await storedWorkspace(page);
-  await expenseForm.getByLabel("Nickname (optional)").fill("Unsaved nickname");
-  await button(expenseForm, "Remove field 2").click();
-  await button(expenseForm, "Cancel").click();
-  await expect(expenseModal).toHaveCount(0);
-  await expect(button(expenseRow, "Edit expense")).toBeFocused();
-  expect(await storedWorkspace(page)).toEqual(beforeCancel);
-  await expect(expenseFields).toHaveText(["Groceries", "Fresh Market India", "Kochi", "Food"]);
-
-  await button(expenseRow, "Edit expense").click();
-  await expenseForm.getByLabel("Nickname (optional)").fill("Weekly shop");
-  await expenseForm.getByLabel("Field value 1").fill("Ernakulam");
+  const expenseForm = page.getByRole("form", { name: "Edit expense" });
+  await expect(expenseForm.getByRole("heading", { level: 3 })).toHaveText(["Transaction details", "Statement facts"]);
+  const before = await storedWorkspace(page);
+  await expenseForm.getByLabel("Title", { exact: true }).fill("Special order");
+  await expenseForm.getByLabel("Description", { exact: true }).fill("For a guest");
+  const time = expenseForm.getByRole("group", { name: "Time", exact: true });
+  await time.getByRole("textbox", { name: "Hour" }).fill("06");
+  await time.getByRole("textbox", { name: "Minute" }).fill("35");
+  await button(time, "PM").click();
   await button(expenseForm, "Save expense").click();
-  const renamedExpenses = page.getByRole("region", { name: "Expenses at Weekly shop" });
-  await expect(button(renamedExpenses, "Hide details for Weekly shop")).toBeVisible();
-  await expect(button(renamedExpenses, "Show details for Weekly shop")).toBeVisible();
-  await expect(renamedExpenses.getByRole("region", { name: "Details for Weekly shop" }).locator("dl").first().locator("dd"))
-    .toHaveText(["Weekly shop", "Fresh Market India", "Ernakulam", "Food"]);
+  await expect(expenseRow.getByRole("button", { name: /Show details for Groceries.*Special order/ })).toContainText("Special order");
+  await expect(expenseRow.locator(".merchant-summary > .transaction-detail").first()).toHaveText("Groceries");
+  const updated = await storedWorkspace(page);
+  expect(updated.merchants).toEqual(before.merchants);
+  expect(updated.transactionHistory.find(({ title }) => title === "Special order"))
+    .toMatchObject({ description: "For a guest", time: "18:35:00", timeSource: "actual", enriched: true });
+});
+
+test("searches suggested merchants for fuzzy matches and preserves their original aliases", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  await pageLink(page, "Merchants").click();
+  const marketRow = transactionRows(page.getByRole("region", { name: "Merchant directory" }))
+    .filter({ hasText: "Fresh Market" });
+  await button(marketRow, "Edit merchant").click();
+  const profile = page.getByRole("dialog", { name: "Edit merchant" });
+  await profile.getByLabel("Nickname", { exact: true }).fill("Weekly groceries");
+  const aliases = profile.getByLabel("Merchant aliases");
+  await aliases.fill("Neighbourhood produce");
+  await aliases.press("Enter");
+  await button(profile, "Save merchant").click();
+  await expect(profile).toHaveCount(0);
+  const before = await storedWorkspace(page);
+  const market = before.merchants.find(({ name }) => name === "Fresh Market");
+  await pageLink(page, "Statement imports").click();
+  const next = sampleWithText("Fresh Market", "Fresh Marker").toString("latin1").replace("05/09/2026", "06/09/2026");
+  await uploadPdf(page, "next.pdf", Buffer.from(next, "latin1"));
+  await previewStatement(page);
+  const save = button(review(page), "Save transactions");
+  const fuzzy = button(review(page), "Review merchant match");
+  await expect(save).toBeDisabled();
+  await expect(fuzzy).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 750 });
+  await fuzzy.click();
+  const dialog = page.getByRole("dialog", { name: "Review merchant match" });
+  await expect(dialog.getByText("Fresh Marker", { exact: true })).toBeVisible();
+  const picker = dialog.getByRole("combobox", { name: "Merchant", exact: true });
+  const confirm = button(dialog, "Confirm match");
+  const suggested = "Weekly groceries (Fresh Market) — suggested";
+  await expect(confirm).toBeDisabled();
+  await picker.click();
+  await expect(dialog.getByRole("option").first()).toHaveText(suggested);
+  await dialog.getByRole("option", { name: "Create a new merchant", exact: true }).click();
+  await expect(confirm).toBeEnabled();
+  await button(dialog, "Clear merchant").click();
+  await expect(confirm).toBeDisabled();
+  await picker.fill("not a known shop");
+  await expect(dialog.getByRole("status")).toHaveText("No matching merchants.");
+  for (const query of ["weekly", "fresh market", "NEIGHBOURHOOD"]) {
+    await picker.fill(query);
+    await expect(dialog.getByRole("option")).toHaveText(suggested);
+  }
+  await picker.press("ArrowDown");
+  await picker.press("Enter");
+  await expect(picker).toHaveValue(suggested);
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(save).toBeEnabled();
+  expect((await storedWorkspace(page)).merchants).toEqual(before.merchants);
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Saved 1 transaction");
+  const result = await storedWorkspace(page);
+  expect(result.imports[0].transactions[1].description).toBe("Fresh Marker");
+  expect(result.transactionHistory.at(-1)).toMatchObject({ merchantId: market.id, enriched: false, timeSource: "assumed" });
+  expect(result.merchants).toEqual(before.merchants);
+});
+
+test("merges multiple merchants into the primary and adopts source names as aliases", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  await pageLink(page, "Expenses").click();
+  const bill = page.getByRole("row", { name: /Mobile bill/ });
+  await button(bill, "Edit expense").click();
+  const expense = page.getByRole("form", { name: "Edit expense" });
+  await expense.getByLabel("Title", { exact: true }).fill("Phone recharge");
+  await button(expense, "Save expense").click();
+  await expect(bill.getByText("Phone recharge")).toBeVisible();
+  const before = await storedWorkspace(page);
+  const primary = before.merchants.find(({ name }) => name === "Fresh Market");
+  const sources = before.merchants.filter(({ name }) => ["Mobile bill", "Electricity bill"].includes(name));
 
   await pageLink(page, "Merchants").click();
-  await button(directory, "Show details for Weekly shop").click();
-  details = directory.getByRole("region", { name: "Details for Weekly shop" });
-  const renamedMerchant = directory.getByRole("row", { name: /Weekly shop/ });
-  await button(renamedMerchant, "Edit merchant").click();
-  await expect(form.getByLabel("Field value 1")).toHaveValue("Ernakulam");
-  await form.getByLabel("Title", { exact: true }).fill("Unsaved title");
-  await modal.press("Escape");
-  await expect(modal).toHaveCount(0);
-  await expect(details.locator("dd")).toHaveText(["Weekly shop", "Fresh Market India", "Ernakulam", "Food"]);
-  await button(renamedMerchant, "Edit merchant").click();
-  await form.getByLabel("Nickname (optional)").clear();
-  await button(form, "Remove field 2").click();
-  await button(form, "Save merchant").click();
-  details = directory.getByRole("region", { name: "Details for Fresh Market India" });
-  await expect(details.locator("dt")).toHaveText(["Title", "Location"]);
-  await expect(button(directory, "Hide details for Fresh Market India")).toBeVisible();
+  await page.getByRole("link", { name: "Merge Merchants" }).click();
+  const next = button(page, "Next");
+  await expect(next).toBeDisabled();
+  await page.getByRole("radio", { name: /Fresh Market/ }).check();
+  await next.click();
+  await expect(page.getByRole("checkbox", { name: /Fresh Market/ })).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Mobile bill/ }).check();
+  await page.getByRole("checkbox", { name: /Electricity bill/ }).check();
+  await next.click();
+  const configuration = page.getByRole("region", { name: "Final merchant configuration" });
+  const result = page.getByRole("region", { name: "Merge review" });
+  await configuration.getByLabel("Nickname", { exact: true }).fill("Household errands");
+  await configuration.getByLabel("Default transaction title").fill("Household purchase");
+  await expect(result.getByText("Household errands", { exact: true })).toBeVisible();
+  await expect(result.getByText("Household purchase", { exact: true })).toBeVisible();
+  await expect(result.getByText("2", { exact: true })).toBeVisible();
+  await button(page, "Merge merchants").click();
+  await expect(page.getByRole("button", { name: "Show details for Household errands" })).toBeVisible();
+  const after = await storedWorkspace(page);
+  expect(after.merchants).toHaveLength(before.merchants.length - 2);
+  expect(after.merchants.find(({ id }) => id === primary.id)).toMatchObject({
+    aliases: expect.arrayContaining(["Mobile bill", "Electricity bill"]),
+    nickname: "Household errands", defaultTitle: "Household purchase",
+  });
+  expect(after.transactionHistory).toEqual(before.transactionHistory.map((transaction) =>
+    sources.some(({ id }) => id === transaction.merchantId) ? { ...transaction, merchantId: primary.id } : transaction,
+  ));
+  expect(after.imports).toEqual(before.imports);
 
-  await button(directory.getByRole("row", { name: /Fresh Market India/ }), "Edit merchant").click();
-  for (const [index, name] of ["Payment", "Time", "Order", "Item"].entries()) {
-    await button(form, "Add field").click();
-    await form.getByLabel(`Field name ${index + 2}`).fill(name);
-  }
-  const body = modal.locator(".merchant-modal-body");
-  expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-  const addField = await button(form, "Add field").boundingBox();
-  const saveMerchant = await button(form, "Save merchant").boundingBox();
-  const cancel = await button(form, "Cancel").boundingBox();
-  expect(addField.y + addField.height).toBeLessThan(saveMerchant.y);
-  expect(saveMerchant.y).toBe(cancel.y);
-  await body.evaluate((element) => { element.scrollTop = 0; });
-  expect(await button(form, "Add field").boundingBox()).toEqual(addField);
-  await button(form, "Save merchant").click();
-  await expect(details.locator("dt")).toHaveCount(6);
-
-  for (const [width, expectedRows] of [[1280, [5, 1]], [320, [2, 2, 2]]]) {
-    await page.setViewportSize({ width, height: 750 });
-    const fieldsPerRow = await details.locator(".merchant-values > div").evaluateAll((fields) => {
-      const rows = new Map();
-      for (const field of fields) {
-        const { top } = field.getBoundingClientRect();
-        rows.set(top, (rows.get(top) ?? 0) + 1);
-      }
-      return [...rows.values()];
-    });
-    expect(fieldsPerRow).toEqual(expectedRows);
-  }
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "another.pdf", sampleWithText("09/09/2026", "10/09/2026"));
+  await previewStatement(page);
+  const row = transactionRows(review(page)).filter({ hasText: "Household purchase" });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".transaction-title")).toHaveText("Household purchase");
+  await expect(row.locator(".transaction-merchant-name")).toHaveText("Household errands");
+  await expect(row.locator(".transaction-merchant-name")).toHaveCSS("font-weight", "600");
+  await expect(row.getByText("Statement: Mobile bill", { exact: true })).toBeVisible();
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toContainText("Saved 1 transaction");
+  expect((await storedWorkspace(page)).transactionHistory.at(-1)).toMatchObject({
+    merchantId: primary.id, title: "Household purchase",
+  });
 });
 
 test("confirms bulk deletion across all parsers and keeps parsers and merchant details", async ({ page }) => {
@@ -877,7 +1857,7 @@ test("confirms bulk deletion across all parsers and keeps parsers and merchant d
   await button(page, "Show details for Fresh Market").click();
   await button(page.getByRole("row", { name: /Fresh Market/ }), "Edit merchant").click();
   const form = page.getByRole("form", { name: "Edit merchant" });
-  await form.getByLabel("Nickname (optional)").fill("Groceries");
+  await form.getByLabel("Nickname", { exact: true }).fill("Groceries");
   await button(form, "Save merchant").click();
   await expect(button(page, "Hide details for Groceries")).toBeVisible();
   const before = await storedWorkspace(page);
@@ -900,12 +1880,12 @@ test("confirms bulk deletion across all parsers and keeps parsers and merchant d
   await expect(saved(page).getByRole("status")).toHaveText("All imported statements deleted.");
   await expect(saved(page).getByText("No transactions to show")).toBeVisible();
   await expect(deleteAll).toBeDisabled();
-  expect(await storedWorkspace(page)).toEqual({ ...before, imports: [] });
+  expect(await storedWorkspace(page)).toEqual({ ...before, imports: [], transactionHistory: [] });
 
   await pageLink(page, "Expenses").click();
   await expect(page.getByText("No saved expenses yet")).toBeVisible();
   await pageLink(page, "Merchants").click();
-  await expect(page.getByText("No merchants yet")).toBeVisible();
+  await expect(button(page, "Show details for Groceries")).toBeVisible();
   await pageLink(page, "Statement imports").click();
   await uploadPdf(page, "statement.pdf", sample);
   await previewStatement(page);
@@ -975,7 +1955,7 @@ test("creates, assigns, edits and deletes categories and coloured tags", async (
   await expect(button(merchant, "Show details for Fresh Market").getByTitle("Additional merchant details")).toBeVisible();
   await button(merchant, "Show details for Fresh Market").click();
   const details = merchant.getByRole("region", { name: "Details for Fresh Market" });
-  await expect(details.locator("dl").first().locator("dt")).toHaveText(["Title", "Category", "Tags"]);
+  await expect(details.locator("dl").first().locator("dt")).toHaveText(["Merchant", "Category", "Tags"]);
   await expect(details.locator("dl").first()).toContainText("Groceries");
   await expect(details.locator("dl").first()).not.toContainText("Everyday");
   await expect(details.locator(".tag-pill")).toHaveText(["Recurring", "Voucher"]);
@@ -1038,7 +2018,7 @@ test("snapshots merchant defaults only for new expenses and keeps individual edi
     await previewStatement(page);
     await expect(transactionRows(review(page))).toHaveCount(count);
     await button(review(page), "Save transactions").click();
-    await expect(page.getByRole("status")).toContainText(`Saved ${count} transaction`);
+    await expect(page.getByRole("status")).toContainText("Saved 1 transaction");
   }
 
   async function addLabels(editor, category, tag) {
@@ -1059,17 +2039,17 @@ test("snapshots merchant defaults only for new expenses and keeps individual edi
   await addLabels(merchantEditor, "Groceries", "Weekly");
   await button(merchantEditor, "Save merchant").click();
   await expect(merchantEditor).toHaveCount(0);
-  const { merchantDetails } = await storedWorkspace(page);
+  const { merchants } = await storedWorkspace(page);
 
   await importStatement("overlap.pdf", sampleWithText("Mobile bill", "Mobile Bill"), 2);
   await pageLink(page, "Expenses").click();
   await button(expense(1), "Edit expense").click();
   await expect(expenseEditor.getByRole("combobox", { name: "Category", exact: true })).toHaveValue("");
-  await expect(expenseEditor.locator(".tag-pill")).toHaveCount(0);
+  await expect(expenseEditor.locator(".tag-pill")).toHaveText(["Main bank"]);
   await addLabels(expenseEditor, "Personal", "Review later");
   await button(expenseEditor, "Save expense").click();
   await expect(expenseEditor).toHaveCount(0);
-  expect((await storedWorkspace(page)).merchantDetails).toEqual(merchantDetails);
+  expect((await storedWorkspace(page)).merchants).toEqual(merchants);
 
   await pageLink(page, "Merchants").click();
   await button(merchant, "Edit merchant").click();
@@ -1087,13 +2067,18 @@ test("snapshots merchant defaults only for new expenses and keeps individual edi
     [3, "Work", "Future"],
   ]) {
     const row = expense(reference);
+    await expect(row.locator(".transaction-category")).toHaveText(category, { useInnerText: true });
+    await expect(row.locator(".transaction-tags .tag-pill")).toHaveText(["Main bank", tag]);
     await button(row, "Show details for Fresh Market").click();
     const details = row.getByRole("region", { name: "Details for Fresh Market" });
-    await expect(details.locator("dl").first().locator("dd")).toHaveText(["Fresh Market", category, tag]);
+    const values = details.locator("dl").first().locator("dd");
+    await expect(values.nth(0)).toHaveText("Fresh Market");
+    await expect(values.nth(1)).toHaveText(category);
+    await expect(values.nth(2).locator(".tag-pill")).toHaveText(["Main bank", tag]);
   }
 });
 
-test("confirms row deletions and preserves imported statement rows", async ({ page }) => {
+test("confirms row deletions, preserves the source, and restores a deleted expense on reimport", async ({ page }) => {
   await saveNewParser(page, "Main bank");
   const before = await storedWorkspace(page);
   await pageLink(page, "Expenses").click();
@@ -1106,21 +2091,24 @@ test("confirms row deletions and preserves imported statement rows", async ({ pa
   await button(dialog, "Delete expense").click();
   await expect(expense).toHaveCount(0);
 
-  await pageLink(page, "Merchants").click();
-  const merchant = page.getByRole("row", { name: /Mobile bill/ });
-  await button(merchant, "Delete merchant").click();
-  dialog = page.getByRole("dialog", { name: "Delete merchant?" });
-  await button(dialog, "Delete merchant").click();
-  await expect(merchant).toHaveCount(0);
   await page.reload();
-  await expect(merchant).toHaveCount(0);
-
-  await pageLink(page, "Expenses").click();
   await expect(page.getByRole("row", { name: /Mobile bill/ })).toBeVisible();
   await expect(expense).toHaveCount(0);
   await page.goto("/#transactions");
   await expect(transactionRows(saved(page))).toHaveCount(6);
   expect((await storedWorkspace(page)).imports).toEqual(before.imports);
+
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "renamed.pdf", sample);
+  await previewStatement(page, true);
+  await expect(review(page).getByRole("cell", { name: "Restore transaction" })).toHaveCount(1);
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toContainText("Restored 1 transaction. Ignored 5 duplicates.");
+  await pageLink(page, "Expenses").click();
+  await expect(expense).toBeVisible();
+  const restored = await storedWorkspace(page);
+  expect(restored.imports).toEqual(before.imports);
+  expect(restored.transactionHistory.map(({ id }) => id)).toEqual(before.transactionHistory.map(({ id }) => id));
 });
 
 test("selects visible expenses and applies bulk labels, exports and confirmed deletion", async ({ page, context }) => {
@@ -1189,12 +2177,12 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
   await button(expenses, "Copy JSON format").click();
   await expect(expenses.getByRole("status")).toHaveText("Copied 2 expenses as JSON.");
   const records = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  expect(records.map(({ description, category, tags }) => ({ description, category, tags: tags.map(({ name }) => name) })))
+  expect(records.map(({ merchantAlias, category, tags }) => ({ merchantAlias, category, tags: tags.map(({ name }) => name) })))
     .toEqual([
-      { description: "Metro card top-up", category: "Household", tags: ["Reviewed"] },
-      { description: "Fresh Market", category: "Household", tags: ["Existing tag", "Reviewed"] },
+      { merchantAlias: "Metro card top-up", category: "Household", tags: ["Main bank", "Reviewed"] },
+      { merchantAlias: "Fresh Market", category: "Household", tags: ["Main bank", "Existing tag", "Reviewed"] },
     ]);
-  expect(records.every(({ expenseKey }) => expenseKey === undefined)).toBe(true);
+  expect(new Set(records.map(({ id }) => id)).size).toBe(2);
 
   const downloadEvent = page.waitForEvent("download");
   await button(expenses, "Export as PDF").click();
@@ -1203,7 +2191,7 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
   const pdf = await readFile(await download.path());
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 
-  const { categories, tags: tagLibrary, expenseAssignments } = await storedWorkspace(page);
+  const { categories, tags: tagLibrary, transactionHistory } = await storedWorkspace(page);
   await metro.uncheck();
   await button(expenses, "Change category").click();
   const categoryInput = category.getByRole("combobox", { name: "Category" });
@@ -1237,12 +2225,12 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
   await unassignCategory.click();
   await expect(categoryInput).toHaveValue("Unassign category");
   await expect(applyCategory).toBeEnabled();
-  expect((await storedWorkspace(page)).expenseAssignments).toEqual(expenseAssignments);
+  expect((await storedWorkspace(page)).transactionHistory).toEqual(transactionHistory);
   await button(category, "Cancel").click();
 
   await button(expenses, "Change category").click();
   await expect(applyCategory).toBeDisabled();
-  expect((await storedWorkspace(page)).expenseAssignments).toEqual(expenseAssignments);
+  expect((await storedWorkspace(page)).transactionHistory).toEqual(transactionHistory);
   await categoryInput.focus();
   await categoryInput.press("ArrowDown");
   await categoryInput.press("Enter");
@@ -1253,7 +2241,7 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
   await button(expenses, "Copy JSON format").click();
   await expect(expenses.getByRole("status")).toHaveText("Copied 2 expenses as JSON.");
   const withoutCategory = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  expect(withoutCategory.map(({ category, tags }) => [category, tags.length])).toEqual([["Household", 1], [null, 2]]);
+  expect(withoutCategory.map(({ category, tags }) => [category, tags.length])).toEqual([["Household", 2], [null, 3]]);
 
   await button(expenses, "Assign tags").click();
   const tagInput = tags.getByRole("combobox", { name: "Tags" });
@@ -1274,7 +2262,8 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
   await button(expenses, "Copy JSON format").click();
   await expect(expenses.getByRole("status")).toHaveText("Copied 2 expenses as JSON.");
   const withoutTags = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  expect(withoutTags.map(({ category, tags }) => [category, tags])).toEqual([["Household", []], [null, []]]);
+  expect(withoutTags.map(({ category, tags }) => [category, tags.map(({ name }) => name)]))
+    .toEqual([["Household", []], [null, []]]);
   expect(await storedWorkspace(page)).toMatchObject({ categories, tags: tagLibrary });
 
   await button(expenses, "Delete").click();
@@ -1292,10 +2281,10 @@ test("selects visible expenses and applies bulk labels, exports and confirmed de
 test("lists the saved parser, copies its exact code, and opens its transaction archive", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await saveNewParser(page, "Main bank");
-  await pageLink(page, "Parser Library").click();
+  await pageLink(page, "Parsers").click();
   await expect(page.getByRole("link", { name: "Import a statement", exact: true })).toHaveCount(0);
   const parser = library(page).getByRole("article", { name: "Main bank" });
-  await expect(parser.getByText("parseStatement(pages)", { exact: true })).toBeVisible();
+  await expect(parser.getByText("parseStatement(pages)", { exact: true })).toHaveCount(0);
   await button(parser, "Copy code").click();
   await expect(parser.getByRole("status")).toHaveText("Parser code copied.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(parserCode);
@@ -1334,7 +2323,7 @@ test("copies the parser prompt for a single PDF and offers a manual copy fallbac
   expect(await storedWorkspace(page)).toBeNull();
 });
 
-test("saves a supplied function without a PDF and runs it after a reload", async ({ page }) => {
+test("saves a supplied function without a PDF and defaults to INR after a reload", async ({ page }) => {
   const code = `function parseStatement(pages) {
     const lines = pages.flat();
     if (!lines.some((line) => line.some(({ text }) => text === "Ledger Sample Bank"))) return null;
@@ -1342,7 +2331,7 @@ test("saves a supplied function without a PDF and runs it after a reload", async
     if (!row) return null;
     const [date, merchant, amount] = row.map(({ text }) => text);
     const [day, month, year] = date.split("/");
-    return { currency: "INR", transactions: [{
+    return { transactions: [{
       date: [year, month, day].join("-"), description: "Custom: " + merchant,
       amount: amount.replaceAll(",", ""), direction: "debit",
     }] };
@@ -1355,7 +2344,7 @@ test("saves a supplied function without a PDF and runs it after a reload", async
   await expect(page.getByRole("status")).toContainText("Saved parser “My PDF parser”");
   const workspace = await storedWorkspace(page);
   expect(workspace.imports).toEqual([]);
-  expect(workspace.parsers).toEqual([{ id: expect.any(String), name: "My PDF parser", code }]);
+  expect(workspace.parsers).toEqual([{ id: expect.any(String), name: "My PDF parser", code, tagIds: [workspace.tags[0].id] }]);
 
   await page.reload();
   const parser = library(page).getByRole("article", { name: "My PDF parser" });
@@ -1369,12 +2358,13 @@ test("saves a supplied function without a PDF and runs it after a reload", async
   expect((await storedWorkspace(page)).imports).toEqual([]);
 
   await uploadPdf(page, "my-statement.pdf", sample);
-  await button(page, "Preview transactions").click();
+  await previewStatement(page);
   await expect(transactionRows(review(page))).toHaveCount(1);
   await expect(review(page).getByRole("cell", { name: "Custom: Fresh Market" })).toBeVisible();
-  await expect(review(page).getByRole("cell", { name: "−₹1,250.00" })).toBeVisible();
+  await expect(review(page).getByRole("cell", { name: "−Rs. 1,250.00" })).toBeVisible();
   await button(review(page), "Save transactions").click();
   await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under My PDF parser.");
+  expect((await storedWorkspace(page)).imports[0].currency).toBe("INR");
   await pageLink(page, "Expenses").click();
   const expenses = page.getByRole("region", { name: "All expenses" });
   await page.getByRole("group", { name: "Expense filters" })
@@ -1382,7 +2372,7 @@ test("saves a supplied function without a PDF and runs it after a reload", async
   await expect(transactionRows(expenses)).toHaveCount(1);
   await button(expenses, "Show details for Custom: Fresh Market").click();
   await expect(expenses.getByRole("region", { name: "Details for Custom: Fresh Market" })
-    .getByText("My PDF parser", { exact: true })).toBeVisible();
+    .locator(".tag-pill").getByText("My PDF parser", { exact: true })).toBeVisible();
 });
 
 test("rejects missing parser functions and invalid transaction rows", async ({ page }) => {
@@ -1410,6 +2400,57 @@ test("rejects missing parser functions and invalid transaction rows", async ({ p
   await previewStatement(page);
   await expect(page.getByRole("region", { name: "Choose a parser" })).toHaveCount(0);
   await expect(review(page).getByRole("cell", { name: "Main bank" })).toHaveCount(6);
+});
+
+test("imports plain statement row lists and preserves parser warnings and original rows", async ({ page }) => {
+  const originalRow = {
+    date: "05-09-2026", time: "12:00 am", merchant: "Fresh Market", tags: "Old account label",
+    amount: "1250.00", transaction_type: "debit",
+  };
+  const issue = "A printed row could not be read.";
+  const code = `function parseStatement(pages) {
+    const rows = [${JSON.stringify(originalRow)}];
+    if (pages.flat(2).some(({ text }) => text === "${otherIssuer}")) {
+      Object.defineProperty(rows, "issues", { value: [${JSON.stringify(issue)}] });
+    }
+    return rows;
+  }`;
+  await addParser(page, "Main bank", code);
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page);
+  await expect(review(page).getByRole("cell", { name: "−Rs. 1,250.00" })).toBeVisible();
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under Main bank.");
+  const workspace = await storedWorkspace(page);
+  expect(workspace.imports[0]).toMatchObject({
+    currency: "INR",
+    originalParsedData: { transactions: [originalRow] },
+    transactions: [{ date: "2026-09-05", description: "Fresh Market", amount: "1250.00", direction: "debit" }],
+    rowTags: [{ accountTag: "Main bank" }],
+  });
+  expect(workspace.transactionHistory[0]).toMatchObject({ timeSource: "assumed", enriched: false });
+
+  await uploadPdf(page, "incomplete.pdf", sampleWithText(primaryIssuer, otherIssuer));
+  await previewStatement(page);
+  await expect(review(page).getByRole("alert")).toContainText(issue);
+  await expect(button(review(page), "Save transactions")).toBeDisabled();
+});
+
+test("directs payment activity reports to the helper uploader before staging", async ({ page }) => {
+  const report = new jsPDF();
+  report.text(["Transaction History", "Payment ID/Reference Number  PAY/COLLECT  DR/CR"], 10, 10);
+  await addParser(page, "Payment history", `function parseStatement() {
+    return [{ date: "05-09-2026", merchant: "Fresh Market", time: "11:15 am", amount: "1250.00", transaction_type: "debit" }];
+  }`);
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "payment-history.pdf", Buffer.from(report.output("arraybuffer")));
+  await button(page, "Preview transactions").click();
+  await expect(page.getByRole("alert")).toContainText("Convert it to helper JSON and use the helper uploader.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const workspace = await storedWorkspace(page);
+  expect(workspace).toMatchObject({ imports: [], transactionHistory: [] });
+  expect(workspace.pendingImport).toBeUndefined();
 });
 
 test("blocks network requests from a custom parser and recovers when it hangs", async ({ page, context }) => {
@@ -1444,42 +2485,188 @@ test("blocks network requests from a custom parser and recovers when it hangs", 
   expect((await storedWorkspace(page)).imports).toEqual([]);
 });
 
-test("edits the parser name and code without changing its ID or rewriting past transactions", async ({ page }) => {
+test("edits parser tags without rewriting committed or staged parser output", async ({ page }) => {
   await saveNewParser(page, "Main bank");
   const before = await storedWorkspace(page);
   await uploadPdf(page, "next.pdf", sampleWithText("Fresh Market", "Corner Store"));
   await previewStatement(page);
+  const staged = await storedWorkspace(page);
 
-  await pageLink(page, "Parser Library").click();
+  await pageLink(page, "Parsers").click();
   await button(library(page).getByRole("article", { name: "Main bank" }), "Edit parser").click();
   const form = page.getByRole("region", { name: "Edit parser" });
   await expect(form.getByLabel("Parser name")).toHaveValue("Main bank");
   await expect(form.getByLabel("Parser function", { exact: true })).toHaveValue(parserCode);
   await form.getByLabel("Parser name").fill("Current account");
+  const tagInput = form.getByRole("combobox", { name: "Tags", exact: true });
+  for (const tag of ["Household", "Monthly"]) {
+    await tagInput.fill(tag);
+    await button(form, `Add tag “${tag}”`).click();
+  }
   const codeInput = form.getByLabel("Parser function", { exact: true });
   await codeInput.fill("function wrongName() {}");
   await button(form, "Save parser").click();
   await expect(form.getByRole("alert")).toContainText("Define a JavaScript function named parseStatement");
-  expect(await storedWorkspace(page)).toEqual(before);
+  expect(await storedWorkspace(page)).toEqual(staged);
 
   const updatedCode = parserCode.replace("return { date, description, amount", 'return { date, description: "Edited: " + description, amount');
   await codeInput.fill(updatedCode);
   await button(form, "Save parser").click();
-  await expect(library(page).getByRole("article", { name: "Current account" })).toBeVisible();
+  const parser = library(page).getByRole("article", { name: "Current account" });
+  await expect(parser.locator(".tag-pill")).toHaveText(["Main bank", "Household", "Monthly"]);
   const after = await storedWorkspace(page);
-  expect(after.parsers).toEqual([{ id: before.parsers[0].id, name: "Current account", code: updatedCode }]);
+  expect(after.parsers).toEqual([{
+    id: before.parsers[0].id, name: "Current account", code: updatedCode, tagIds: after.tags.map(({ id }) => id),
+  }]);
   expect(after.imports).toEqual(before.imports);
+  expect(after.pendingImport).toEqual(staged.pendingImport);
 
   await pageLink(page, "Statement imports").click();
+  await expect(review(page).getByRole("cell", { name: "Corner Store", exact: true })).toBeVisible();
   await button(review(page), "Save transactions").click();
-  await expect(review(page).getByRole("alert")).toContainText("Preview the PDF again before saving");
+  await expect(page.getByRole("status")).toHaveText("Saved 1 transaction under Main bank. Ignored 5 duplicates.");
   await page.goto("/#transactions");
-  await expect(saved(page).getByRole("cell", { name: "Current account" })).toHaveCount(6);
+  await expect(saved(page).getByRole("cell", { name: "Current account" })).toHaveCount(12);
+  expect((await storedWorkspace(page)).imports[0].originalParsedData)
+    .toEqual(staged.pendingImport.statements[0].originalParsedData);
   await pageLink(page, "Statement imports").click();
-  await previewStatement(page);
-  await expect(review(page).getByRole("cell", { name: "Edited: Corner Store" })).toBeVisible();
+  await uploadPdf(page, "new.pdf", sampleWithText("Mobile bill", "Mobile Bill"));
+  await button(page, "Preview transactions").click();
+  const chips = page.getByRole("group", { name: "Selected row tags" });
+  await expect(chips.locator(".label-control .tag-pill")).toHaveText(["Main bank", "Household", "Monthly"]);
+  await button(chips, "Remove tag Main bank").click();
+  await acceptStatementTags(page);
+  await expect(review(page).getByRole("cell", { name: "Edited: Mobile Bill" })).toBeVisible();
+  const editedRow = transactionRows(review(page)).filter({ hasText: "Edited: Mobile Bill" });
+  await expect(editedRow.locator(".tag-pill")).toHaveText(["Household", "Monthly"]);
+  await button(editedRow, "Edit").click();
+  const transactionEditor = page.getByRole("dialog", { name: "Edit preview transaction" });
+  await expect(button(transactionEditor, "Remove tag Household")).toBeVisible();
+  await button(transactionEditor, "Remove tag Monthly").click();
+  await button(transactionEditor, "Save preview edit").click();
+  await expect(editedRow.locator(".tag-pill")).toHaveText(["Household"]);
   await button(review(page), "Save transactions").click();
   await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under Current account.");
+});
+
+test("makes legacy parser tags editable and protects tags only while a parser uses them", async ({ page }) => {
+  await saveNewParser(page, "Main bank");
+  const { parserTagVersion, ...legacy } = await storedWorkspace(page);
+  const { id, name, code, tagIds: [tagId] } = legacy.parsers[0];
+  await page.evaluate(({ key, data }) => localStorage.setItem(key, JSON.stringify(data)), {
+    key: STORAGE_KEY,
+    data: {
+      ...legacy,
+      parsers: [{ id, name, code }],
+      tags: [{ id: tagId, parserId: id, parserName: name, name: "Main bank (parser)", color: "#6043cd" }],
+      imports: legacy.imports.map(({ defaultTagIds, ...statement }) => statement),
+      transactionHistory: legacy.transactionHistory.map((transaction) => ({ ...transaction, tagIds: [] })),
+    },
+  });
+  await page.reload();
+  await pageLink(page, "Categories & Tags").click();
+  const tags = page.getByRole("region", { name: "Tags", exact: true });
+  const parserTag = tags.getByRole("listitem").filter({ hasText: "Used by a parser" });
+  await expect(parserTag.locator(".tag-pill")).toHaveText("Main bank");
+  await expect(button(parserTag, "Delete tag Main bank")).toHaveCount(0);
+  await button(parserTag, "Edit tag Main bank").click();
+  const edit = page.getByRole("dialog", { name: "Edit tag", exact: true });
+  await edit.getByLabel("Tag name").fill("Bank transactions");
+  await edit.getByLabel("Tag colour").fill("#14866d");
+  await button(edit, "Save tag").click();
+  await expect(parserTag.locator(".tag-pill")).toHaveCSS("--tag-color", "#14866d");
+
+  await pageLink(page, "Parsers").click();
+  const parser = library(page).getByRole("article", { name: "Main bank" });
+  await expect(parser.locator(".tag-pill")).toHaveCSS("--tag-color", "#14866d");
+  await expect(parser.locator(".tag-pill")).toHaveText("Bank transactions");
+  await button(parser, "Edit parser").click();
+  const editor = page.getByRole("region", { name: "Edit parser" });
+  await button(editor, "Remove tag Bank transactions").click();
+  await button(editor, "Save parser").click();
+  await expect(editor.getByRole("alert")).toContainText("Keep at least one tag");
+  await editor.getByRole("combobox", { name: "Tags" }).fill("New account");
+  await button(editor, "Add tag “New account”").click();
+  await button(editor, "Save parser").click();
+  await expect(parser.locator(".tag-pill")).toHaveText("New account");
+
+  await pageLink(page, "Expenses").click();
+  await page.getByText("More filters", { exact: true }).click();
+  await page.getByRole("combobox", { name: "Classification tag" }).selectOption(tagId);
+  await expect(transactionRows(page.getByRole("region", { name: "All expenses" }))).toHaveCount(4);
+  await pageLink(page, "Categories & Tags").click();
+  await button(tags, "Delete tag Bank transactions").click();
+  await button(page.getByRole("dialog", { name: "Delete tag “Bank transactions”?" }), "Delete tag").click();
+  await expect(tags.getByText("Bank transactions", { exact: true })).toHaveCount(0);
+  await expect(button(tags, "Delete tag New account")).toHaveCount(0);
+});
+
+test("prefills parser tags and reuses saved tags for statements from different accounts", async ({ page }) => {
+  await pageLink(page, "Categories & Tags").click();
+  const savedTags = page.getByRole("region", { name: "Tags", exact: true });
+  const addTag = page.getByRole("dialog", { name: "Add tag", exact: true });
+  for (const name of ["Household", "GoldX UPI", "GoldX"]) {
+    await button(savedTags, "Add tag").click();
+    await addTag.getByLabel("Tag name").fill(name);
+    await button(addTag, "Save tag").click();
+    await expect(addTag).toHaveCount(0);
+  }
+
+  const form = await addParserForm(page);
+  await form.getByLabel("Parser name").fill("GoldX parser");
+  await form.getByLabel("Parser function", { exact: true }).fill(parserCode);
+  for (const tag of ["GoldX UPI", "GoldX"]) {
+    await form.getByRole("combobox", { name: "Tags" }).fill(tag);
+    await form.getByRole("option", { name: tag, exact: true }).click();
+  }
+  await button(form, "Save parser").click();
+  await expect(library(page).getByText("Saved parser “GoldX parser”.")).toBeVisible();
+
+  await pageLink(page, "Statement imports").click();
+  await uploadPdf(page, "goldx.pdf", sample);
+  const tagging = page.getByRole("dialog", { name: "Tag statement transactions" });
+  const chips = tagging.getByRole("group", { name: "Selected row tags" });
+  const tags = tagging.getByRole("combobox", { name: "Tags for selected rows" });
+  await button(page, "Preview transactions").click();
+  await expect(chips.locator(".label-control .tag-pill")).toHaveText(["GoldX UPI", "GoldX"]);
+  await expect(tags).toHaveAccessibleDescription("The first tag is used for account matching.");
+  const market = tagging.getByRole("checkbox", { name: /Fresh Market/ });
+  await market.uncheck();
+  await expect(tags).toHaveAccessibleDescription(/Select all rows to apply the same tags to every transaction in this statement\./);
+  await market.check();
+  await expect(tags).toHaveAccessibleDescription("The first tag is used for account matching.");
+  await expect(button(tagging, "Add to review")).toBeEnabled();
+  await button(chips, "Remove tag GoldX UPI").click();
+  await acceptStatementTags(page);
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under GoldX parser.");
+  await uploadPdf(page, "goldx-upi.pdf", sampleWithText("Fresh Market", "Corner Store"));
+  await button(page, "Preview transactions").click();
+  await button(chips, "Remove tag GoldX").click();
+  await button(chips, "Remove tag GoldX UPI").click();
+  await expect(button(tagging, "Add to review")).toBeDisabled();
+  await expect(tagging.getByText("At least one tag is required.")).toBeVisible();
+  await tags.click();
+  await expect(tagging.getByRole("option")).toHaveText(["GoldX", "GoldX UPI", "Household"]);
+  await tags.fill("upi");
+  await expect(tagging.getByRole("option", { name: "GoldX UPI", exact: true })).toBeVisible();
+  await tags.press("Enter");
+  await tags.fill("house");
+  await tagging.getByRole("option", { name: "Household", exact: true }).click();
+  await expect(chips.locator(".label-control .tag-pill")).toHaveText(["GoldX UPI", "Household"]);
+  await acceptStatementTags(page);
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toHaveText("Saved 6 transactions under GoldX parser.");
+  const workspace = await storedWorkspace(page);
+  expect(workspace.tags.map(({ name }) => name)).toEqual(["Household", "GoldX UPI", "GoldX"]);
+  expect(workspace.transactionHistory).toHaveLength(12);
+  for (const [statement, names] of [[workspace.imports[0], ["GoldX UPI", "Household"]], [workspace.imports[1], ["GoldX"]]]) {
+    const [name] = names;
+    expect(statement.rowTags.map(({ accountTag }) => accountTag)).toEqual(Array(6).fill(name));
+    expect(statement.defaultTagIds).toEqual(names.map((name) => workspace.tags.find((tag) => tag.name === name).id));
+    const history = workspace.transactionHistory.filter(({ id }) => id.startsWith(`${statement.id}:`));
+    expect(history.map(({ tagIds }) => tagIds)).toEqual(Array(6).fill(statement.defaultTagIds));
+  }
 });
 
 test("lets users choose among matching parsers and previews a single match directly", async ({ page }) => {
@@ -1499,8 +2686,10 @@ test("lets users choose among matching parsers and previews a single match direc
   await expect(review(page)).toHaveCount(0);
 
   await button(choices, "Main bank").click();
+  await acceptStatementTags(page);
   await expect(review(page).getByRole("cell", { name: "Fresh Market", exact: true })).toBeVisible();
   await button(choices, "Household bank").click();
+  await acceptStatementTags(page);
   await expect(review(page).getByRole("cell", { name: "Household: Fresh Market" })).toBeVisible();
   expect((await storedWorkspace(page)).imports).toEqual([]);
 
@@ -1513,10 +2702,11 @@ test("lets users choose among matching parsers and previews a single match direc
   expect(imports[0].transactions[1].description).toBe("Household: Fresh Market");
 
   await uploadPdf(page, "statement.pdf", sample);
-  await button(page, "Preview transactions").click();
-  await expect(page.getByRole("alert")).toContainText("This PDF has already been imported.");
+  await previewStatement(page, true);
   await expect(choices).toHaveCount(0);
-  await expect(review(page)).toHaveCount(0);
+  await expect(review(page).getByRole("cell", { name: "Confirmed duplicate" })).toHaveCount(6);
+  await button(review(page), "Save transactions").click();
+  await expect(page.getByRole("status")).toContainText("Ignored 6 duplicates.");
   expect((await storedWorkspace(page)).imports).toEqual(imports);
 
   await uploadPdf(page, "other.pdf", sampleWithText(primaryIssuer, otherIssuer));
@@ -1525,25 +2715,114 @@ test("lets users choose among matching parsers and previews a single match direc
   await expect(review(page).getByRole("cell", { name: "Other bank" })).toHaveCount(6);
 });
 
-test("keeps imported rows for a retired built-in parser and lets the user replace its function", async ({ page }) => {
-  await saveNewParser(page, "Old parser");
-  const before = await storedWorkspace(page);
-  await page.evaluate(({ key, workspace }) => {
-    const [{ id, name }] = workspace.parsers;
-    workspace.parsers = [{ id, name, engineId: "sample-statement-v1" }];
-    localStorage.setItem(key, JSON.stringify(workspace));
-  }, { key: STORAGE_KEY, workspace: before });
-  await page.goto("/#transactions");
-  await page.reload();
-  await expect(saved(page).getByRole("cell", { name: "Old parser" })).toHaveCount(6);
+test("moves the full workspace to another browser profile with a backup", async ({ page, browser }) => {
+  await saveNewParser(page, "Main bank");
+  const helpers = page.getByRole("region", { name: "Import helper data" });
+  await helpers.locator('input[type="file"]').setInputFiles({
+    name: "helper.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify([{
+      date: "2026-09-05", time: "09:13:00", spentFrom: "Main bank",
+      paidTo: "Fresh Market", amount: "1250.00", transaction_type: "debit",
+    }])),
+  });
+  await button(page.getByRole("dialog", { name: "Review helper transactions" }), "Add helpers").click();
+  await uploadPdf(page, "statement.pdf", sample);
+  await previewStatement(page, true);
+  await button(review(page), "Enrich Data").click();
+  const market = transactionRows(review(page)).filter({ hasText: "Fresh Market" });
+  await button(market, "Edit").click();
+  const editor = page.getByRole("dialog", { name: "Edit preview transaction" });
+  await editor.getByLabel("Title", { exact: true }).fill("Weekly shop");
+  await editor.getByRole("combobox", { name: "Category" }).fill("Groceries");
+  await button(editor, "Add category “Groceries”").click();
+  await button(editor, "Save preview edit").click();
+  await expect(editor).toHaveCount(0);
+  const metro = transactionRows(review(page)).filter({ hasText: "Metro card top-up" });
+  await button(metro, "Exclude row").click();
+  await expect(metro).toContainText("Excluded from import");
+  const original = await storedWorkspace(page);
 
-  await pageLink(page, "Parser Library").click();
-  const parser = library(page).getByRole("article", { name: "Old parser" });
-  await expect(parser.getByText("Add a function to use this parser for new imports.")).toBeVisible();
-  await button(parser, "Edit parser").click();
-  const form = page.getByRole("region", { name: "Edit parser" });
-  await form.getByLabel("Parser function", { exact: true }).fill(parserCode);
-  await button(form, "Save parser").click();
-  await expect(library(page).getByText("Saved parser “Old parser”.")).toBeVisible();
-  expect(await storedWorkspace(page)).toEqual(before);
+  await pageLink(page, "Backups").click();
+  await expect(page).toHaveURL(/#export-workspace$/);
+  const downloadPromise = page.waitForEvent("download");
+  await button(page, "Download backup").click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^ledger-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  const buffer = await readFile(await download.path());
+  expect(JSON.parse(buffer).workspace).toEqual(original);
+
+  const destination = await browser.newContext();
+  try {
+    const target = await destination.newPage();
+    await target.goto(page.url());
+    await addParser(target, "Old workspace parser");
+    const previous = await storedWorkspace(target);
+    await target.setViewportSize({ width: 320, height: 750 });
+    await pageLink(target, "Backups").click();
+    await target.getByRole("link", { name: "Import workspace" }).click();
+    await expect(target).toHaveURL(/#import-workspace$/);
+    await expect(pageLink(target, "Backups")).toHaveAttribute("aria-current", "page");
+    await target.getByLabel("Ledger backup file").setInputFiles({
+      name: download.suggestedFilename(), mimeType: "application/json", buffer,
+    });
+    await expect(target.getByRole("status")).toContainText("1 pending statement");
+    expect(await target.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const confirmation = target.getByRole("dialog", { name: "Replace this workspace?" });
+    await button(target, "Restore workspace").click();
+    await button(confirmation, "Cancel").click();
+    expect(await storedWorkspace(target)).toEqual(previous);
+    await button(target, "Restore workspace").click();
+    await button(confirmation, "Replace workspace").click();
+    await expect(target.getByRole("status")).toContainText("Workspace restored.");
+    expect(await storedWorkspace(target)).toEqual(original);
+
+    await target.reload();
+    await pageLink(target, "Statement imports").click();
+    await expect(review(target).getByText("Weekly shop", { exact: true })).toBeVisible();
+    await expect(review(target).getByText("Groceries", { exact: true })).toBeVisible();
+    await expect(review(target).getByText("Excluded from import", { exact: true })).toBeVisible();
+    await pageLink(target, "Expenses").click();
+    await expect(transactionRows(target.getByRole("region", { name: "All expenses" }))).toHaveCount(4);
+  } finally {
+    await destination.close();
+  }
+});
+
+test("rejects invalid backups and protects changes made after previewing a backup", async ({ page }) => {
+  await addParser(page, "Current workspace");
+  const current = await storedWorkspace(page);
+  await pageLink(page, "Backups").click();
+  const downloadPromise = page.waitForEvent("download");
+  await button(page, "Download backup").click();
+  const backup = JSON.parse(await readFile(await (await downloadPromise).path(), "utf8"));
+  await page.getByRole("link", { name: "Import workspace" }).click();
+  const input = page.getByLabel("Ledger backup file");
+  async function upload(buffer) {
+    await input.setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(buffer) });
+  }
+
+  for (const [content, error] of [
+    ["{", "This file could not be read as JSON."],
+    [JSON.stringify(previewTransactions), "This is not a Ledger workspace backup."],
+    [JSON.stringify({ ...backup, version: 999 }), "This backup version is not supported"],
+    [JSON.stringify({ ...backup, workspace: { ...current, imports: [{ id: "broken" }] } }), "invalid saved statements"],
+  ]) {
+    await upload(content);
+    await expect(page.getByRole("alert")).toContainText(error);
+    await expect(button(page, "Restore workspace")).toHaveCount(0);
+    expect(await storedWorkspace(page)).toEqual(current);
+  }
+
+  await upload(JSON.stringify(backup));
+  await expect(page.getByRole("status")).toContainText("Backup ready to restore");
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(page.url());
+  await addParser(otherTab, "Added in another tab");
+  const updated = await storedWorkspace(otherTab);
+  await otherTab.close();
+
+  await button(page, "Restore workspace").click();
+  const confirmation = page.getByRole("dialog", { name: "Replace this workspace?" });
+  await button(confirmation, "Replace workspace").click();
+  await expect(confirmation.getByRole("alert")).toContainText("This workspace changed");
+  expect(await storedWorkspace(page)).toEqual(updated);
 });

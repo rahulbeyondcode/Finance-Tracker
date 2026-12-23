@@ -17,27 +17,37 @@ npm test
 | Copy the Claude prompt for one statement PDF, with clipboard access allowed or denied | The prompt contains Ledger's parser contract. If copying fails, Ledger reveals and selects the prompt for manual copying. |
 | Save code without the required function, or run a parser that produces an invalid row | The parser or import is rejected with an error, respectively. |
 | Run a parser that tries to make a network request or never returns | The request is blocked and a hung parser times out without saving an import. |
-| Preview and discard an import, or change the PDF | No transaction is persisted. Discarding clears the file and returns focus to the preview button. Changing the file clears the old preview. |
-| Edit a parser's name and function | The parser ID and past rows are preserved, the displayed name updates, and new previews use the edited function. An existing preview must be rerun before it can be saved. |
+| Preview multiple statements, reload, then reject the batch | The previews accumulate and are restored after reload. Cancelling rejection retains the review; confirming clears it without touching saved statements. |
+| Replace the account tag on selected parsed rows; download the helper sample and review a JSON upload | Only selected statement rows get the replacement tag. Invalid helper files never reach review. Cancelling retains no helpers. Confirming enables enrichment; duplicate uploads do not add records, account mismatches block saving until resolved, and statement results stay pending until save. |
+| Edit a parser's name and function | The parser ID and past rows are preserved, the displayed name updates, and new previews use the edited function. Already staged rows retain the original parser output. |
 | More than one saved function recognizes the same PDF | Only matching parsers are offered. The selected parser supplies the preview and saved rows. A single match opens the preview directly. |
-| Load a retired built-in entry with saved transactions | Past rows stay visible, and a replacement function can be saved under the existing ID. |
 | Create named parsers, reuse one for a different PDF, and reload | Each import keeps the correct parser tag, and all saved data is restored after reload. |
 | Filter by parser, switch to JSON, and download | The downloaded JSON matches the filtered preview and contains a parser ID and name on every row. |
 | Try an empty name, no file, a non-PDF, a file over 25 MB, or a multi-file drop | The app displays the relevant validation message and does not write data. |
 | Supply a damaged, unsupported, password-protected, or text-free PDF | The app explains the error without writing data. |
 | Supply an unreadable row, invalid statement period, or missing table | The parser identifies the problem. A partial preview cannot be saved. |
-| Repeat an import with the same bytes, or reuse a parser name with different case, spacing or Unicode width | The duplicate is rejected without adding rows or parsers. The PDF check applies across all parsers. |
-| Import different PDFs with overlapping rows, repeated debits, or different accounts | Every statement row is saved. Expenses and Merchants count only proven exact overlaps once, with repeated rows matched one-to-one. |
-| Save the same PDF from two tabs using different parsers at the same time | One import is persisted. The other tab reports the duplicate. |
-| Simulate a browser storage failure and retry | The preview remains available and the retry saves one complete import. |
+| Repeat an import with the same bytes, or reuse a parser name with different case, spacing or Unicode width | An identical PDF has no new records, regardless of filename or parser. Parser names remain unique. |
+| Import different PDFs with overlapping rows, repeated debits, or different accounts | Every statement row is archived and the history keeps one record per matched occurrence. Ambiguous repeats block the batch until resolved. |
+| Resolve an ambiguous overlap and then reload | The decision survives reload and each occurrence is linked at most once per statement. |
+| Edit a preview row, unlock its statement facts, save the edit, and reload | The edited transaction and staged labels are restored. The original statement stays unchanged, and reimport still matches the original amount and date. |
+| Edit a row before resolving an ambiguous overlap | The edit is retained but the row stays blocking until the match is resolved. |
+| Delete an expense and reimport its statement | The archive and transaction ID are preserved and the review restores the deleted expense. |
+| Stage the same PDF from two tabs using different parsers at the same time | One statement is added to the shared review. The other tab reports the duplicate. |
+| Open the rejection dialog, then stage another statement from another tab | The stale confirmation fails and both statements remain pending. |
+| Simulate a final save failure, reload, and retry | No statement is committed on failure. The review and raw parser output survive reload; retry saves the whole batch. |
 | Drop a PDF at a 320 px viewport width | The import works and the transaction table does not widen the page. |
 | Import a PDF while monitoring network requests | Parsing makes no external requests and does not upload the PDF. |
 | Open Expenses, Merchants, Statement imports, and Parser Library from the navigation | Each page has the correct heading and initial content, works at 320 px, and can be opened directly after reload. |
 | Use all four pages with a touch viewport, long names, and a resize to tablet widths | Bottom navigation and primary controls are tappable. The parser editor, preview, export, expense filters and merchant drill-down fit at 320 px. Transactions stack on phones and return to columns when there is enough space. |
-| Look at Expenses after importing two statements | All debit rows appear with their parser tags and the correct total. Credits stay in the statement archive. |
+| Compare Expenses, Credits and the archive after importing statements | Expenses contains debits; Credits contains credits and has its own total. The archive still shows both directions. |
 | Search and sort expenses | Search matches descriptions, parser names, and PDFs without case sensitivity. Date and amount sorts reorder the visible rows. |
 | Combine month, parser, and merchant filters | Only matching expense rows count toward the total; the filters persist on reload and resetting shows all expenses. |
-| Import the same merchant description with different capitalization | The merchant appears once with summed expenses, and its link filters the Expenses page. |
+| Combine date range, account, classification tag, merchant familiarity, missing details and enrichment status filters | Each view lists only matching rows. Status changes are reflected immediately when the status filter is active. |
+| Mark and reset enrichment for single rows and selections | Confirmation is required. Only the enrichment flag changes, and saved timestamps, titles and other details remain intact. |
+| Follow new-row, matched-helper, conflict and saved-summary counts | Each summary link opens a new tab with the relevant subset. A saved link opens the correct debit or credit view. |
+| Import the same merchant description with different capitalization or an exact alias | The transactions use one merchant identity, and its link filters the Expenses page. |
+| Import a fuzzy merchant alias and confirm it, then reload | Save is blocked until confirmation. The decision survives reload, and the source alias stays with the transaction. |
+| Merge more than one merchant into a primary | The wizard shows the resulting configuration and linked record count. Transaction fields and statement aliases survive, with future imports recognising the source names. |
 | Open a saved parser and copy its function | The clipboard contains the exact saved code, and the parser's transaction link opens the filtered archive. |
 
 The tests use synthetic statements and controlled variants. The encrypted fixture is a blank one-page PDF generated with `qpdf` and a test-only password. The tests do not send PDFs to Claude.

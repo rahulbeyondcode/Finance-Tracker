@@ -30,8 +30,8 @@ export default function Merchants({ rows, merchants, taxonomy, onSave }) {
 
   return (
     <section className="card" aria-labelledby="merchants-title">
-      <div className="card-heading">
-        <span className="heading-icon violet"><Store size={21} /></span>
+      <div className="card-heading merchant-heading">
+        <span className="heading-icon lavender"><Store size={21} /></span>
         <div>
           <h2 id="merchants-title">Merchant directory</h2>
           <p>Set nicknames, aliases and default transaction details.</p>

@@ -94,7 +94,7 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
   return (
     <section className="card" aria-labelledby="expenses-title">
       <div className="card-heading spending-heading">
-        <span className="heading-icon mint"><ReceiptText size={21} /></span>
+        <span className="heading-icon pink"><ReceiptText size={21} /></span>
         <div>
           <h2 id="expenses-title">{merchant ? `${credit ? "Credits" : "Expenses"} at ${merchantName ?? merchant}` : `All ${plural}`}</h2>
           <p aria-live="polite">{countLabel(filteredRows.length, itemName)}</p>

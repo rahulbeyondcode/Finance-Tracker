@@ -64,7 +64,7 @@ function SavedHelpers({ helpers, transactionHistory, onSave }) {
   return (
     <section className="card" aria-labelledby="stored-helpers-title">
       <div className="card-heading">
-        <span className="heading-icon mint"><FileJson size={21} /></span>
+        <span className="heading-icon pink"><FileJson size={21} /></span>
         <div>
           <h2 id="stored-helpers-title">Saved helper records</h2>
           <p>{countLabel(helpers.length, "helper record")} in this browser</p>
@@ -129,7 +129,7 @@ export default function LocalData({ workspace, onSave }) {
       <SavedHelpers helpers={workspace.helpers} transactionHistory={workspace.transactionHistory} onSave={onSave} />
       <section className="card" aria-labelledby="stored-statements-title">
         <div className="card-heading">
-          <span className="heading-icon violet"><ReceiptText size={21} /></span>
+          <span className="heading-icon lavender"><ReceiptText size={21} /></span>
           <div><h2 id="stored-statements-title">Saved statement files</h2><p>{countLabel(workspace.imports.length, "statement")}</p></div>
         </div>
         {workspace.imports.length ? (
@@ -159,7 +159,7 @@ export default function LocalData({ workspace, onSave }) {
       </section>
       <section className="card" aria-labelledby="other-stored-data-title">
         <div className="card-heading">
-          <span className="heading-icon violet"><HardDrive size={21} /></span>
+          <span className="heading-icon lavender"><HardDrive size={21} /></span>
           <div>
             <h2 id="other-stored-data-title">Other local data</h2>
             <p>Open the relevant page to view or remove records. Data is specific to this browser profile and site address.</p>

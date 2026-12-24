@@ -63,7 +63,7 @@ export default function MerchantExpenseHistory({ name, merchant, expenses, taxon
         close();
       }}>
       <header className="statement-tag-header">
-        <span className="heading-icon violet"><History size={21} aria-hidden="true" /></span>
+        <span className="heading-icon lavender"><History size={21} aria-hidden="true" /></span>
         <div>
           <h2 id={headingId} ref={heading} tabIndex={-1}>Previous expenses</h2>
           <p className="field-hint">{name} · {countLabel(expenses.length, "saved expense")}</p>

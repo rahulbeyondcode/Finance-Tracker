@@ -33,7 +33,7 @@ export function WorkspaceExport() {
   return (
     <section className="card" aria-labelledby="backup-export-title">
       <div className="card-heading">
-        <span className="heading-icon violet"><Download size={21} /></span>
+        <span className="heading-icon lavender"><Download size={21} /></span>
         <div>
           <h2 id="backup-export-title">Download a full backup</h2>
           <p>Use this file to move your workspace or keep a copy for later.</p>
@@ -109,7 +109,7 @@ export function WorkspaceImport({ onRestore }) {
   return (
     <section className="card" aria-labelledby="backup-import-title">
       <div className="card-heading">
-        <span className="heading-icon mint"><FileUp size={21} /></span>
+        <span className="heading-icon pink"><FileUp size={21} /></span>
         <div>
           <h2 id="backup-import-title">Restore from a backup</h2>
           <p>Choose a Ledger backup to replace the workspace saved in this browser.</p>

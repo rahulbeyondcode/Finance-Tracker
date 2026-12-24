@@ -334,7 +334,7 @@ function LabelList({ kind, labels, parserTagIds, onSave }) {
   return (
     <section className="card" aria-labelledby={headingId}>
       <div className="card-heading label-heading">
-        <span className="heading-icon violet"><Tag size={20} /></span>
+        <span className="heading-icon lavender"><Tag size={20} /></span>
         <h2 id={headingId}>{heading}</h2>
         <button type="button" className="button primary" onClick={() => setEditor({ original: null })}>
           <Plus size={16} /> Add {singular}

@@ -346,7 +346,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
     <div className="import-flow">
       <section className="card statement-upload" aria-labelledby="upload-title">
         <div className="card-heading">
-          <span className="heading-icon violet">
+          <span className="heading-icon lavender">
             <FileUp size={21} />
           </span>
           <div>
@@ -502,7 +502,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
       {revision && !staleSummary && (
         <section className="card preview-card" aria-labelledby="preview-title">
           <div className="card-heading preview-heading">
-            <span className="heading-icon violet">
+            <span className="heading-icon lavender">
               <FileText size={21} aria-hidden="true" />
             </span>
             <div>
@@ -529,7 +529,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
             )}
             <form className="enrichment-controls" onSubmit={handleEnrich} aria-labelledby="enrichment-title"
               aria-busy={pending === "enrich"}>
-              <span className="heading-icon mint"><Sparkles size={21} aria-hidden="true" /></span>
+              <span className="heading-icon pink"><Sparkles size={21} aria-hidden="true" /></span>
               <div className="enrichment-copy">
                 <h3 id="enrichment-title">Timestamp enrichment</h3>
                 <p>{helperCount ? "Match helper times to the transactions in this review." : "Add helper JSON to match times to your statement rows."}</p>

@@ -140,14 +140,14 @@ export default function TransactionEditor({
           if (!pending) close();
         }}>
         <header className="statement-tag-header">
-          <span className="heading-icon violet"><FilePenLine size={21} aria-hidden="true" /></span>
+          <span className="heading-icon lavender"><FilePenLine size={21} aria-hidden="true" /></span>
           <div><h2 id={headingId} ref={heading} tabIndex={-1}>{title}</h2><p className="field-hint">Changes here apply to this transaction.</p></div>
         </header>
         <form className="merchant-modal-form" aria-labelledby={headingId} onSubmit={submit}>
           <div className="merchant-modal-body">
             {inPreview && statementFacts}
             <div className="transaction-merchant-card">
-              <span className="heading-icon mint"><Store size={19} aria-hidden="true" /></span>
+              <span className="heading-icon pink"><Store size={19} aria-hidden="true" /></span>
               <div>
                 <strong>{row.merchantName || row.merchantAlias}</strong>
                 {row.merchantName && row.merchantName !== row.merchantAlias && <p className="field-hint">{row.merchantAlias}</p>}

@@ -39,7 +39,7 @@ export default function HelperReview({ file, records, onAdd, onClose }) {
         if (!pending) close();
       }}>
       <header className="statement-tag-header">
-        <span className="heading-icon violet" aria-hidden="true"><FileJson size={22} /></span>
+        <span className="heading-icon lavender" aria-hidden="true"><FileJson size={22} /></span>
         <div>
           <h2 id={heading}>Review helper transactions</h2>
           <p className="field-hint">{file} · {countLabel(records.length, "helper row")}</p>

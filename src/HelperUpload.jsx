@@ -48,7 +48,7 @@ export default function HelperUpload({ helpers, chooseButtonRef, params, onSave 
   return (
     <section className="card helper-upload" aria-labelledby="helper-upload-title">
       <div className="card-heading">
-        <span className="heading-icon mint"><FileUp size={21} /></span>
+        <span className="heading-icon pink"><FileUp size={21} /></span>
         <div>
           <h2 id="helper-upload-title">Import helper data</h2>
           <p>Match transaction times using a helper JSON file.</p>

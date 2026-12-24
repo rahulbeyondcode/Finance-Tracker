@@ -85,7 +85,7 @@ export default function StatementTagging({ match, tags, onAdd, onClose }) {
       if (!pending) close();
     }}>
       <header className="statement-tag-header">
-        <span className="heading-icon violet" aria-hidden="true"><Tags size={22} /></span>
+        <span className="heading-icon lavender" aria-hidden="true"><Tags size={22} /></span>
         <div>
           <h2 id={heading}>Tag statement transactions</h2>
           <p className="field-hint">{statement.sourceFile} · {countLabel(rows.length, "parsed row")}</p>

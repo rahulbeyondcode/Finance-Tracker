@@ -132,7 +132,7 @@ function ParserCard({ parser, tags, count, editing, onEdit, onDelete }) {
   return (
     <article className="saved-parser" aria-label={parser.name}>
       <div className="parser-summary">
-        <span className="heading-icon violet"><Braces size={19} aria-hidden="true" /></span>
+        <span className="heading-icon lavender"><Braces size={19} aria-hidden="true" /></span>
         <div>
           <h3>{parser.name}</h3>
           <a className="text-link parser-transaction-link" aria-label={`${parser.name} ${count}`}
@@ -191,7 +191,7 @@ export default function ParserLibrary({ parsers, imports, taxonomy, onSave }) {
   return (
     <section className="card" aria-labelledby="parser-library-title">
       <div className="card-heading parser-library-heading">
-        <span className="heading-icon violet"><Layers3 size={21} /></span>
+        <span className="heading-icon lavender"><Layers3 size={21} /></span>
         <div><h2 id="parser-library-title" ref={heading} tabIndex={-1}>Parsers</h2>
           <p>{countLabel(parsers.length, "saved parser")}</p></div>
         <button type="button" className="button primary" disabled={Boolean(editor)} onClick={() => openEditor(null)}>

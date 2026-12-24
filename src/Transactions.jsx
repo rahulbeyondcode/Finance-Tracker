@@ -90,7 +90,7 @@ export function TransactionArchive({ parsers, transactions, taxonomy, statementF
   return (
     <section className="card saved-card" id="transactions" tabIndex={-1} aria-labelledby="transactions-title">
       <div className="card-heading">
-        <span className="heading-icon mint"><ReceiptText size={21} /></span>
+        <span className="heading-icon pink"><ReceiptText size={21} /></span>
         <div>
           <h2 id="transactions-title">Saved transactions</h2>
           <p>{statementFilter || "Review and export transactions by parser."}</p>

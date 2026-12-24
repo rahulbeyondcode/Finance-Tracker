@@ -811,7 +811,8 @@ test("saves a merchant from the preview editor and refreshes related rows withou
   await expect(checklist).toHaveCount(0);
   const originalRow = transactionRows(review(page)).filter({ hasText: "Statement: Fresh Market" });
   await expect(originalRow).toContainText("12:00 AM (assumed)");
-  await expect(originalRow).not.toHaveAttribute("data-review-state", /.+/);
+  await expect(originalRow).toHaveAttribute("data-review-state", "warning");
+  await expect(originalRow).toContainText("Time is assumed");
   await transaction.getByRole("combobox", { name: "Tags" }).fill("Personal tag");
   await button(transaction, "Add tag “Personal tag”").click();
   expect(await storedWorkspace(page)).toMatchObject({
@@ -821,6 +822,7 @@ test("saves a merchant from the preview editor and refreshes related rows withou
   await button(transaction, "Save preview edit").click();
   await expect(transaction).toHaveCount(0);
   await expect(originalRow).not.toContainText("12:00 AM (assumed)");
+  await expect(originalRow).not.toHaveAttribute("data-review-state", /.+/);
   expect((await storedWorkspace(page)).pendingImport.edits[0].details)
     .toMatchObject({ time: "00:00:00", timeSource: "actual" });
   await expect(relatedRow.getByText("Grocery run")).toBeVisible();

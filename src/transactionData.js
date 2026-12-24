@@ -116,8 +116,17 @@ export function formatTransactionTime(value) {
   return `${String(hour % 12 || 12).padStart(2, "0")}:${minutes} ${hour < 12 ? "AM" : "PM"}`;
 }
 
+function isUnchangedDuplicate(row) {
+  return row.outcome === "duplicate" && !row.enrichmentStatus;
+}
+
+// Merchant defaults can fill the title and category, but only the user or a real source can confirm the time.
+export function hasUnconfirmedTime(row) {
+  return row.timeSource === "assumed" && !isUnchangedDuplicate(row);
+}
+
 export function getMissingReviewFields(row) {
-  if (row.outcome === "duplicate" && !row.enrichmentStatus) return [];
+  if (isUnchangedDuplicate(row)) return [];
   return [
     !row.title?.trim() && "title",
     !row.categoryId && "category",

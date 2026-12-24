@@ -3,7 +3,8 @@ import { Braces, Check, ChevronDown, CircleAlert, Download, List, ListFilter, Lo
 import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
 import { TagPill } from "./Labels.jsx";
 import {
-  countLabel, formatMoney, formatTransactionDate, formatTransactionTime, getMissingReviewFields, getReviewMatchAction, hasLabels,
+  countLabel, formatMoney, formatTransactionDate, formatTransactionTime, getMissingReviewFields, getReviewMatchAction,
+  hasLabels, hasUnconfirmedTime,
 } from "./transactionData.js";
 import { deleteAllStatements } from "./workspace.js";
 
@@ -176,7 +177,7 @@ export function getReviewState(row) {
   if (row.excluded) return "excluded";
   if (row.outcome === "conflict" || row.merchantBlocker === "alias-conflict" || row.enrichmentStatus === "conflict") return "conflict";
   if (row.merchantBlocker === "fuzzy") return "fuzzy";
-  if (getMissingReviewFields(row).length) return "warning";
+  if (getMissingReviewFields(row).length || hasUnconfirmedTime(row)) return "warning";
   return "normal";
 }
 
@@ -300,7 +301,9 @@ function TransactionRow({
               {row.excluded ? excludedLabel : reviewState === "conflict" ? "Needs resolution" :
                 reviewState === "fuzzy" ? "Merchant suggestion" : reviewLabels[row.outcome]}
             </span>
-            {reviewState === "warning" && <span className="transaction-detail">Some details are missing</span>}
+            {reviewState === "warning" && <span className="transaction-detail">
+              {getMissingReviewFields(row).length ? "Some details are missing" : "Time is assumed"}
+            </span>}
             {row.enrichmentStatus === "enriched" && <span className="transaction-detail preview-row-matched">Timestamp matched</span>}
             {row.enrichmentStatus === "unmatched" && <span className="transaction-detail">No helper timestamp applied</span>}
           </div>

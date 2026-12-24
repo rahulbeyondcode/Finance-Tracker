@@ -48,6 +48,22 @@ test("validates the downloadable format and retains raw values without a source 
   assert.deepEqual(retainHelperRecords([record], [record]), []);
 });
 
+test("accepts plain number amounts and dates with the month in the middle", () => {
+  for (const [amount, expected] of [[149.24, "14924"], [149.5, "14950"], [149, "14900"], ["149.24", "14924"], ["INR 149.24", "14924"], ["1,25,000.50", "12500050"]]) {
+    assert.equal(helpers([{ ...exportRow, amount }])[0].amount, expected);
+  }
+  for (const amount of [-149.24, 149.245, NaN, null, "", "-149.24", "+149.24", "₹149.24", "Rs. 149.24", "149.24 only"]) {
+    assert.throws(() => helpers([{ ...exportRow, amount }]), /amount or currency/);
+  }
+  for (const date of ["2026-12-08", "2026/12/8", "08-12-2026", "8/12/2026", "08.12.2026", "8 Dec 2026", "08-Dec-2026", "2026 December 8", "8 December, 2026"]) {
+    assert.equal(helpers([{ ...exportRow, date }])[0].date, "2026-12-08");
+  }
+  assert.equal(helpers([{ ...exportRow, date: "8 Sept 2026" }])[0].date, "2026-09-08");
+  for (const date of ["December 8 2026", "12/31/2026", "08/12/26", "31 Nov 2026", "8 Foo 2026", "2026-12-08T09:13:00"]) {
+    assert.throws(() => helpers([{ ...exportRow, date }]), /invalid date/);
+  }
+});
+
 test("uses a unique date and amount match without requiring the merchant spelling to agree", () => {
   const records = helpers([{ ...exportRow, paidTo: "Food delivery order" }]);
   const fee = { ...payment, amount: "12.00", description: "Annual fee" };

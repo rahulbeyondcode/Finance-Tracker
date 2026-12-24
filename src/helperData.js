@@ -12,8 +12,8 @@ export const SAMPLE_HELPER_ROWS = [{
 }];
 
 function helperMoney(value, currencyField) {
-  const number = typeof value === "string" &&
-    /^(?:([A-Z]{3})\s+)?(\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,2}))?$/i.exec(value.trim());
+  const printed = typeof value === "number" ? String(value) : text(value);
+  const number = /^(?:([A-Z]{3})\s+)?(\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,2}))?$/i.exec(printed);
   if (!number) return null;
   const [, code, digits, fraction = ""] = number;
   const prefix = code?.toUpperCase();

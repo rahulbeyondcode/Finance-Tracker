@@ -24,19 +24,17 @@ export function isTransactionDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+// The month is always in the middle. The four-digit year can be first or last.
 export function normalizeTransactionDate(value) {
   if (typeof value !== "string") return "";
-  let date = value.trim();
-  const numeric = /^(\d{2})-(\d{2})-(\d{4})$/.exec(date);
-  const named = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(date);
-  if (numeric) {
-    const [, day, month, year] = numeric;
-    date = `${year}-${month}-${day}`;
-  } else if (named) {
-    const [, day, monthName, year] = named;
-    const month = monthNames.indexOf(monthName.toLowerCase()) + 1;
-    date = `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
-  }
+  const parts = /^(\d{1,2}|\d{4})[\s,./-]+(\d{1,2}|[a-z]{3,9})[\s,./-]+(\d{1,2}|\d{4})$/i.exec(value.trim());
+  if (!parts) return "";
+  const [, first, middle, last] = parts;
+  if ((first.length === 4) === (last.length === 4)) return "";
+  const [year, day] = first.length === 4 ? [first, last] : [last, first];
+  const month = /^\d/.test(middle) ? middle
+    : String(monthNames.findIndex((name) => name.startsWith(middle.toLowerCase())) + 1);
+  const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   return isTransactionDate(date) ? date : "";
 }
 

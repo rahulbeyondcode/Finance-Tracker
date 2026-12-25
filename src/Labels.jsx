@@ -229,7 +229,7 @@ export function LabelPicker({
           {!listOpen && !canAdd && (
             <p className="field-hint" role="status">
               {merchantPicker ? "No matching merchants." :
-                term ? "Matching tags are already selected." : `Type to search or add a ${singular}.`}
+                !onAdd ? term ? "No other tags match." : "No more tags to choose." : term ? "Matching tags are already selected." : `Type to search or add a ${singular}.`}
             </p>
           )}
           {error && <p className="notice error" role="alert"><CircleAlert size={18} /> {error}</p>}

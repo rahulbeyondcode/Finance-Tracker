@@ -112,7 +112,7 @@ export function SavedImportSummary({ result }) {
             <div className="summary-items">
               {Object.entries(byDirection).filter(([, ids]) => ids.size > 0).map(([direction, ids]) => {
                 const credit = direction === "credit";
-                const params = new URLSearchParams({ selection: encodeTransactionIds(ids), result: label.toLowerCase() });
+                const params = new URLSearchParams({ selection: encodeTransactionIds(ids), result: label.toLowerCase(), dates: "all" });
                 const text = countLabel(ids.size, credit ? "credit" : "expense");
                 return (
                   <a key={direction} className="summary-item" href={`#${credit ? "credits" : "expenses"}?${params}`}

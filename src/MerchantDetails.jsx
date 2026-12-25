@@ -91,7 +91,7 @@ export function MerchantDetails({ id, merchant, source, taxonomy, showExpensesLi
       )}
       {showExpensesLink && (
         <div className="merchant-detail-actions">
-          <a href={`#expenses?merchant=${encodeURIComponent(key)}`} className="button secondary">
+          <a href={`#expenses?merchant=${encodeURIComponent(key)}&dates=all`} className="button secondary">
             View expenses <ArrowUpRight size={14} />
           </a>
         </div>

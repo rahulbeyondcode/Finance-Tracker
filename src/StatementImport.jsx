@@ -14,6 +14,7 @@ import { reviewImport } from "./enrichment.js";
 import HelperConflict from "./HelperConflict.jsx";
 import HelperUpload from "./HelperUpload.jsx";
 import { ReviewSummary, reviewSummary, SavedImportSummary } from "./ImportSummary.jsx";
+import Mascot from "./Mascot.jsx";
 import MerchantExpenseHistory from "./MerchantExpenseHistory.jsx";
 import MerchantMatch from "./MerchantMatch.jsx";
 import { createMerchantDirectory, merchantName } from "./merchantData.js";
@@ -384,9 +385,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
           >
             {file ? (
               <>
-                <span className="file-icon">
-                  <FileText size={22} />
-                </span>
+                <Mascot pose="reading" />
                 <div className="file-details">
                   <strong>{file.name}</strong>
                   <span>
@@ -410,9 +409,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
               </>
             ) : (
               <>
-                <span className="file-icon">
-                  <FileUp size={22} />
-                </span>
+                <Mascot pose={savedResult ? "happy" : "awake"} />
                 <strong>
                   <span className="drop-desktop-label">Drop your statement PDF here</span>
                   <span className="drop-touch-label">Select a statement PDF</span>

@@ -6,6 +6,7 @@ import {
 import Labels from "./Labels.jsx";
 import LocalData from "./LocalData.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
+import Mascot from "./Mascot.jsx";
 import Merchants from "./Merchants.jsx";
 import MergeMerchants from "./MergeMerchants.jsx";
 import { Expenses } from "./Spending.jsx";
@@ -176,7 +177,7 @@ export default function App() {
       <aside className="sidebar">
         <div className="sidebar-header">
           <a href="#import" className="brand" aria-label="Ledger home">
-            <span className="brand-mark"><Layers3 size={20} /></span>
+            <span className="brand-mark"><Mascot /></span>
             <span>Ledger <small>FINANCE WORKSPACE</small></span>
           </a>
           <span className="local-badge sidebar-badge"><span /> On this device</span>
@@ -205,8 +206,8 @@ export default function App() {
 
         <main className="main-content" id="main-content" ref={main} tabIndex={-1}>
           <div className="page-intro">
-            <div>
-              <p className="eyebrow">FINANCE WORKSPACE</p>
+            <Mascot className="intro-mascot" />
+            <div className="intro-copy">
               <h1>{title}</h1>
               <p>{description}</p>
             </div>

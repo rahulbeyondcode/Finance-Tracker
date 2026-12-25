@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Store } from "lucide-react";
+import Mascot from "./Mascot.jsx";
 import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
 import { TableCell } from "./Transactions.jsx";
 import { countLabel, getMerchantGroups, getSpendingTotals } from "./transactionData.js";
@@ -57,7 +58,7 @@ export default function Merchants({ rows, merchants, taxonomy, onSave }) {
         </div>
       ) : (
         <div className="empty-state transaction-empty">
-          <span className="empty-icon"><Store size={22} /></span>
+          <Mascot pose="asleep" />
           <strong>No merchants yet</strong>
           <p>Merchants appear once you save a statement import.</p>
         </div>

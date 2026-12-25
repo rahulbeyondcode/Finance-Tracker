@@ -3,6 +3,7 @@ import { Braces, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Layers3, 
 import ConfirmDelete from "./ConfirmDelete.jsx";
 import { CLAUDE_PARSER_PROMPT } from "./claudeParserPrompt.js";
 import { cleanParserCode, CUSTOM_PARSER_ENTRY, runCustomParser } from "./customParser.js";
+import Mascot from "./Mascot.jsx";
 import { MerchantLabels, TagPill } from "./Labels.jsx";
 import { countLabel } from "./transactionData.js";
 import { deleteParser, normalizeParserName, saveCustomParser } from "./workspace.js";
@@ -217,7 +218,7 @@ export default function ParserLibrary({ parsers, imports, taxonomy, onSave }) {
         </ul>
       ) : (
         <div className="empty-state transaction-empty">
-          <span className="empty-icon"><Braces size={22} /></span>
+          <Mascot pose="asleep" />
           <strong>No saved parsers yet</strong>
           <p>Save a parser function to use it on your next statement.</p>
         </div>

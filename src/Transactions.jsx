@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Braces, Check, ChevronDown, CircleAlert, Download, List, ListFilter, LoaderCircle, ReceiptText, Trash2 } from "lucide-react";
+import Mascot from "./Mascot.jsx";
 import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
 import { TagPill } from "./Labels.jsx";
 import {
@@ -124,7 +125,7 @@ export function TransactionView({
   if (!rows.length) {
     return (
       <div className="empty-state transaction-empty">
-        <span className="empty-icon"><ReceiptText size={22} /></span>
+        <Mascot pose={emptyMessage ? "confused" : "asleep"} />
         <strong>No transactions to show</strong>
         <p>{emptyMessage ?? (allowDownload ? "Transactions will appear here once you save an import." : "No readable transactions were found.")}</p>
       </div>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ReceiptText, Search } from "lucide-react";
+import Mascot from "./Mascot.jsx";
 import SelectableExpenses from "./ExpenseBulkActions.jsx";
 import {
   compareExpenseAmounts, countLabel, decodeTransactionIds, formatExpenseMonth, getMerchantGroups, getMerchantKey,
@@ -189,7 +190,7 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
         rows={filteredRows} itemName={itemName} merchantsByKey={merchantsByKey} taxonomy={taxonomy} onSave={onMerchantSave}
         empty={(
           <div className="empty-state transaction-empty">
-            <span className="empty-icon"><ReceiptText size={22} /></span>
+            <Mascot pose={noMatches ? "confused" : "asleep"} />
             <strong>{noMatches ? `No matching ${plural}` : `No saved ${plural} yet`}</strong>
             <p>{noMatches ? "Change your search or clear the filters."
               : `${credit ? "Credit" : "Debit"} transactions appear here after you save a statement import.`}</p>

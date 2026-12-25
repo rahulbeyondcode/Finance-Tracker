@@ -145,7 +145,7 @@ export default function SelectableExpenses({ rows, itemName, merchantsByKey, tax
     <>
       {rows.length > 0 && (
         <div className="expense-bulk-toolbar" role="group" aria-label={`Bulk ${itemName} actions`}>
-          <label className="expense-checkbox">
+          <label className="expense-checkbox expense-select-all">
             <input type="checkbox" aria-label={`Select all visible ${itemName}s`} checked={allSelected}
               ref={(input) => {
                 if (input) input.indeterminate = !allSelected && selection.length > 0;
@@ -154,6 +154,7 @@ export default function SelectableExpenses({ rows, itemName, merchantsByKey, tax
                 clearFeedback();
                 setSelected(allSelected ? new Set() : new Set(rows.map(({ id }) => id)));
               }} />
+            {selection.length === 0 && <span aria-hidden="true">Select all</span>}
           </label>
           {selection.length > 0 && (
             <>

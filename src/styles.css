@@ -112,7 +112,7 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 @media (min-width: 1180px) {
   .import-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .import-flow > .helper-upload { display: flex; flex-direction: column; }
-  .helper-upload .helper-upload-body { flex: 1; align-content: space-between; }
+  .helper-upload .helper-upload-body { flex: 1; grid-template-rows: minmax(0, 1fr) auto; }
   .import-flow > :not(.statement-upload, .helper-upload) { grid-column: 1 / -1; }
 }
 .card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
@@ -329,9 +329,9 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 .row-delete { color: var(--danger); }
 .label-heading .button { margin-left: auto; }
 .label-list { margin: 0; padding: 0; list-style: none; }
-.label-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px; overflow-wrap: anywhere; }
+.label-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px; overflow-wrap: anywhere; }
 .label-list li + li { border-top: 1px solid var(--line); }
-.parser-tag-note { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; text-align: right; }
+.parser-tag-note { display: inline-flex; white-space: nowrap; align-items: center; justify-content: flex-end; gap: 5px; text-align: right; }
 .parser-tag-note svg { flex: none; }
 .label-inputs { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .label-inputs input[type="color"] { min-width: 55px; padding: 4px; }
@@ -409,6 +409,7 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 .compact button { min-height: 26px; }
 .transaction-toolbar .button { min-height: 34px; font-size: 12px; }
 .table-scroll { position: relative; overflow-x: auto; container-type: inline-size; }
+.card > .table-scroll:last-child { border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px); }
 .table-cell-label { display: none; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 11px 15px; text-align: left; }
@@ -576,6 +577,7 @@ td { border-top: 1px solid var(--line-soft); }
 .import-summary a:is([data-result="errors"], [data-result="issues"], [data-result="helper-conflicts"]) { border-color: #efd9df; color: var(--danger); }
 .saved-import-summary {
   display: grid;
+  margin-block: 12px;
   gap: 10px;
   padding: 12px clamp(12px, 3vw, 20px);
   border: 1px solid var(--line);
@@ -970,8 +972,8 @@ a.summary-item:hover { background: var(--lavender-soft); }
 .confirm-actions { justify-content: flex-end; margin-top: 16px; }
 .footer { display: flex; align-items: center; gap: 6px; margin-top: 15px; color: var(--muted); font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip-link { position: fixed; z-index: 2; top: 8px; left: 8px; transform: translateY(-150%); padding: 9px; border-radius: 5px; background: #fff; }
-.skip-link:focus { transform: none; }
+.skip-link { position: fixed; z-index: 2; top: 8px; left: 8px; transform: translateY(-150%); padding: 9px; border-radius: 5px; background: #fff; opacity: 0; }
+.skip-link:focus { opacity: 1; transform: none; }
 
 @container (width > 620px) {
   .expandable-table { display: grid; }
@@ -995,6 +997,45 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .expandable-table :is(.amount, .amount-heading, .merchant-total) { padding-inline-end: 38px; }
   .expandable-table .merchant-details { grid-row: 2; margin-block: 2px 14px; margin-inline: 32px 20px; }
   .local-data-table tr > .local-data-json-cell { grid-row: 2; padding: 0 20px 14px; border: 0; }
+}
+
+/* Between phone cards and the full table, each transaction takes two or three lines. */
+@container (620px < width <= 900px) {
+  .local-data-table { grid-template-columns: repeat(2, max-content) minmax(0, 1.6fr) minmax(0, .9fr) max-content minmax(0, 1fr) max-content; }
+  .local-data-table tr > :is(th, td):not(.local-data-json-cell) { padding-inline: 9px; }
+  .local-data-table tr > :first-child { padding-inline-start: 18px; }
+  .local-data-table tr > :nth-child(2) { white-space: nowrap; }
+  :is(.expense-table, .statement-review-table), :is(.expense-table, .statement-review-table) tbody { display: block; }
+  :is(.expense-table, .statement-review-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.expense-table, .statement-review-table) tbody tr {
+    display: grid;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line-soft);
+  }
+  :is(.expense-table, .statement-review-table) tbody .date-group-start { border-top-color: var(--line-strong); }
+  :is(.expense-table, .statement-review-table) tbody tr > td, .expense-table .merchant-summary { min-width: 0; padding: 0; border: 0; }
+  .expense-table .expense-summary-row { grid-template-columns: 32px 116px minmax(0, 1fr) auto 96px; grid-template-areas: "select date description amount actions" "select date category tags tags"; }
+  .expense-table .expense-summary-row[data-expanded] { grid-template-areas: "select date description amount actions" "select date category tags tags" "details details details details details"; }
+  .expense-table .expense-selection { grid-area: select; }
+  .expense-table .merchant-summary { grid-area: description; }
+  .expense-table .merchant-details { grid-area: details; margin: 4px 0 2px 32px; }
+  .expense-table .merchant-row-actions { grid-area: actions; }
+  .expense-table .expense-summary-row > :is(.merchant-row-actions, .amount) { padding: 0; }
+  .statement-review-table tbody tr { grid-template-columns: 116px minmax(0, 1fr) 220px; grid-template-areas: "date description amount" "date category tags" "review review review"; }
+  .statement-review-table tr > .statement-review-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; grid-area: review; padding-top: 8px; border-top: 1px solid #6a4aa01f; }
+  .statement-review-status .table-cell-label { display: none; }
+  .statement-review-table .preview-row-details { flex: 1; min-width: 0; }
+  .statement-review-table .preview-row-actions { margin: 0; }
+  :is(.expense-table, .statement-review-table) .date { grid-area: date; }
+  :is(.expense-table, .statement-review-table) .description:not(.merchant-cell) { grid-area: description; }
+  :is(.expense-table, .statement-review-table) .amount { grid-area: amount; font-size: 15px; }
+  :is(.expense-table, .statement-review-table) .transaction-category { grid-area: category; }
+  /* Long tag names wrap in their own column instead of taking width from the title. */
+  :is(.expense-table, .statement-review-table) tbody tr > .transaction-tags { grid-area: tags; width: 0; min-width: 100%; }
+  :is(.expense-table, .statement-review-table) .tag-pills { justify-content: flex-end; }
+  .merchant-details .tag-pills { justify-content: flex-start; }
 }
 
 @container (max-width: 620px) {
@@ -1247,6 +1288,10 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .sidebar .brand small { display: none; }
   .sidebar nav a { font-size: 9px; }
   .preview-action-buttons .button svg:not(.spin), .helper-file-actions .button svg { display: none; }
+}
+
+@media (min-width: 1800px) {
+  .workspace { --content-width: 1680px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

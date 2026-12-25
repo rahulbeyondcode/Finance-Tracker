@@ -100,7 +100,8 @@ export function TransactionArchive({ parsers, transactions, taxonomy, statementF
           : <ParserFilter parsers={[...availableParsers.values()]} value={activeFilter} onChange={setFilter} />}
       </div>
       {!statementFilter && <DeleteStatements disabled={!hasStatements} onDelete={onDelete} />}
-      <TransactionView rows={rows} taxonomy={taxonomy} allowDownload showSourceFile={Boolean(statementFilter)} />
+      <TransactionView rows={rows} taxonomy={taxonomy} allowDownload showSourceFile={Boolean(statementFilter)}
+        emptyMessage={activeFilter && transactions.length > 0 ? "No saved transactions from this parser." : undefined} />
       {rows.length > 0 && <div className="table-footer">{countLabel(rows.length, "transaction")}</div>}
     </section>
   );

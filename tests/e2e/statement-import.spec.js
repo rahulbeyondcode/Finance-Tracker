@@ -1284,6 +1284,9 @@ test.describe("touch layout", () => {
       await page.setViewportSize({ width, height: 820 });
       await expect(transactionRows(expenses).first()).toBeVisible();
       await expectNoHorizontalScrolling(page, width);
+      for (const text of [".merchant-summary", ".tag-pill"]) {
+        expect((await transactionRows(expenses).first().locator(text).first().boundingBox()).width).toBeGreaterThan(90);
+      }
     }
   });
 });

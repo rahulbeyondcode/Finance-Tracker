@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownToLine, ArrowLeft, ChevronRight, CircleAlert, Download, FileUp, HardDrive, Layers3, LockKeyhole,
+  ArrowDownToLine, ArrowLeft, ChevronRight, CircleAlert, FileUp, HardDrive, Layers3, LockKeyhole,
   ReceiptText, Store, Tags,
 } from "lucide-react";
 import Labels from "./Labels.jsx";
@@ -13,7 +13,7 @@ import { Expenses } from "./Spending.jsx";
 import StatementImport from "./StatementImport.jsx";
 import { getHistoryRows } from "./statementHistory.js";
 import { TransactionArchive } from "./Transactions.jsx";
-import { WorkspaceExport, WorkspaceImport } from "./WorkspaceBackup.jsx";
+import Backups from "./WorkspaceBackup.jsx";
 import { EMPTY_WORKSPACE, STORAGE_KEY, getWorkspaceStatements, loadWorkspace } from "./workspace.js";
 
 const pages = {
@@ -51,9 +51,8 @@ const pages = {
     Icon: Layers3,
   },
   "export-workspace": {
-    title: "Export workspace",
-    navTitle: "Backups",
-    description: "Download a complete copy of your Ledger workspace.",
+    title: "Backups",
+    description: "Save everything in Ledger as one file, or bring a saved file back.",
     Icon: HardDrive,
   },
 };
@@ -64,7 +63,6 @@ const archivePage = {
 };
 const mergePage = { title: "Merge Merchants", description: "Keep one merchant and move the other merchants’ transaction links to it." };
 const dataPage = { title: "Local data", description: "See what Ledger keeps in this browser and remove individual records." };
-const restorePage = { title: "Import workspace", description: "Bring a saved Ledger workspace into this browser." };
 
 const navGroups = [
   { id: "nav-transactions", title: "Transactions", links: ["expenses", "credits"] },
@@ -103,11 +101,10 @@ export default function App() {
   const archive = view === "transactions";
   const merge = view === "merge-merchants";
   const localData = view === "local-data";
-  const workspaceImport = view === "import-workspace";
-  const pageId = merge ? "merchants" : workspaceImport ? "export-workspace"
+  const restoring = view === "import-workspace";
+  const pageId = merge ? "merchants" : restoring ? "export-workspace"
     : archive || localData || Object.hasOwn(pages, view) ? view : "import";
-  const { title, description } = merge ? mergePage : archive ? archivePage : localData ? dataPage
-    : workspaceImport ? restorePage : pages[pageId];
+  const { title, description } = merge ? mergePage : archive ? archivePage : localData ? dataPage : pages[pageId];
   const params = new URLSearchParams(query);
   const helperSection = params.get("section") === "helpers";
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
@@ -220,9 +217,6 @@ export default function App() {
             {localData && helperSection && (
               <a className="button secondary" href={`#import?${params}`}><ArrowLeft size={17} aria-hidden="true" /> Back to statement imports</a>
             )}
-            {pageId === "export-workspace" && (workspaceImport
-              ? <a className="button secondary" href="#export-workspace"><Download size={17} /> Export workspace</a>
-              : <a className="button secondary" href="#import-workspace"><FileUp size={17} /> Import workspace</a>)}
           </div>
 
           {saved.error && <p className="notice error" role="alert"><CircleAlert size={18} /> {saved.error}</p>}
@@ -249,9 +243,9 @@ export default function App() {
             />
           )}
           {localData && <LocalData workspace={saved.data} onSave={updateSavedWorkspace} />}
-          {pageId === "export-workspace" && (workspaceImport
-            ? <WorkspaceImport onRestore={restoreSavedWorkspace} />
-            : <WorkspaceExport />)}
+          {pageId === "export-workspace" && (
+            <Backups workspace={saved.data} restoring={restoring} onRestore={restoreSavedWorkspace} />
+          )}
           {(expensePage || creditPage) && (
             <Expenses key={pageId} direction={creditPage ? "credit" : "debit"}
               rows={history.filter(({ direction }) => direction === (creditPage ? "credit" : "debit"))}

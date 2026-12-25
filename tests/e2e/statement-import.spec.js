@@ -1173,7 +1173,7 @@ test("groups sidebar links and opens all workspace pages at mobile width", async
     ["Merchants", "No merchants yet"],
     ["Categories & Tags", "No categories yet."],
     ["Parsers", "No saved parsers yet", "Parser Library"],
-    ["Backups", "Download a full backup", "Export workspace"],
+    ["Backups", "Download a full backup"],
   ]) {
     const link = pageLink(page, name);
     await link.click();
@@ -2810,7 +2810,7 @@ test("moves the full workspace to another browser profile with a backup", async 
     const previous = await storedWorkspace(target);
     await target.setViewportSize({ width: 320, height: 750 });
     await pageLink(target, "Backups").click();
-    await target.getByRole("link", { name: "Import workspace" }).click();
+    await target.getByRole("link", { name: "Restore a backup" }).click();
     await expect(target).toHaveURL(/#import-workspace$/);
     await expect(pageLink(target, "Backups")).toHaveAttribute("aria-current", "page");
     await target.getByLabel("Ledger backup file").setInputFiles({
@@ -2846,7 +2846,7 @@ test("rejects invalid backups and protects changes made after previewing a backu
   const downloadPromise = page.waitForEvent("download");
   await button(page, "Download backup").click();
   const backup = JSON.parse(await readFile(await (await downloadPromise).path(), "utf8"));
-  await page.getByRole("link", { name: "Import workspace" }).click();
+  await page.getByRole("link", { name: "Restore a backup" }).click();
   const input = page.getByLabel("Ledger backup file");
   async function upload(buffer) {
     await input.setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(buffer) });

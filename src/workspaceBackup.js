@@ -131,7 +131,7 @@ export function parseWorkspaceBackup(text) {
     throw new Error("This file could not be read as JSON. Choose a Ledger backup file.");
   }
   if (backup?.format !== FORMAT) {
-    throw new Error("This is not a Ledger workspace backup. Choose a file from Export workspace.");
+    throw new Error("This is not a Ledger workspace backup. Choose a file you saved from Backups.");
   }
   if (backup.version !== VERSION) {
     throw new Error("This backup version is not supported by this copy of Ledger.");

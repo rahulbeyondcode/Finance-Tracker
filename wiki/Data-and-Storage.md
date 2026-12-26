@@ -2,28 +2,115 @@
 
 [Wiki home](Home.md) · [Import and parsers](Import-and-Parsers.md)
 
-## What is saved and why
+## Where data lives
 
-[workspace.js](../src/workspace.js) stores the workspace as one JSON document in `localStorage` under `ledger-workspace-v2`. This restores the review on reload. The submitted PDF and extracted raw text are not stored.
+[workspace.js](../src/workspace.js) keeps everything in one JSON document in `localStorage`, under `ledger-workspace-v2`. PDFs and their extracted text are not stored.
 
-| Record | Fields | Purpose |
+- Data belongs to one browser profile and one address. `http://localhost:5173`, `http://127.0.0.1:5173` and `http://localhost:4173` are three separate workspaces.
+- Clearing site data deletes it. There is no sync, so [download a backup](Using-Ledger.md#backups) now and then.
+- If the document cannot be read, Ledger shows an error and does not overwrite it.
+- Data from the earlier `v1` format is not read or converted.
+
+## Records
+
+| Record | Fields | Notes |
 | --- | --- | --- |
-| Workspace | `parsers`, `imports`, `transactionHistory`, `pendingImport`, `merchants`, `categories`, `tags`, `helpers` | The local workspace, including the pending review and retained helper data. |
-| Parser | `id`, `name`, `code` | A UUID, display name and saved JavaScript source. |
-| Import | `id`, `parserId`, `importedAt`, `issuer`, `accountId`, `statementType`, `currency`, `period`, `sourceFile`, `fingerprint`, `transactions`, `rowTags`, `sourceParserName`, `originalParsedData` | Statement metadata, validated rows, per-row account and label tags, and the parser’s original JSON output and name. Latest saved imports are placed first. |
-| Pending import | `batchId`, `revision`, `statements`, `decisions`, `merchantDecisions`, `enrichment`, `edits`, `labels` | One cumulative review, including the helper snapshot count, edits, labels created during review and row-level decisions. Its batch ID scopes summary links; its revision guards writes against changes made in another tab. |
-| Period | `from`, `to` | Start and end as `YYYY-MM-DD`, inclusive. |
-| Statement row | `date`, `description`, `amount`, `direction`, `balance`, `time`, `reference` | The validated source occurrence. Its identity is the statement ID and row position. Dates are ISO dates; amounts use two-place decimal strings without grouping separators. Missing balance is stored as `null`; time and reference are optional. |
-| Reconciled transaction | `id`, `sourceIds`, `merchantId`, `title`, `description`, `categoryId`, `tagIds`, `time`, `timeSource`, `enriched`, optional `deleted`, `helperIds` and `corrections` | The first source supplies the original facts, funding tag and alias. Approved date, amount, currency and direction corrections only affect the displayed transaction. Linked helper IDs prevent reuse, and assumed midnight is not matching evidence. |
-| Helper | `id`, `source.file`, `originalParsedData`, normalized matching fields | A validated JSON row retained after confirmation in the helper review. Unmatched records stay available; uploading helpers does not create financial transactions. |
-| Merchant | `id`, `name`, `nickname`, `aliases`, `defaultTitle`, `defaultDescription`, `categoryId`, `tagIds`, `fields` | A stable identity with a statement-derived original name. Aliases are strings and custom fields hold a `name` and `value`. |
-| Categories and tags | Category `id`, `title`; tag `id`, `name`, `color` | Merchants and expenses refer to these lists by ID. Deleting an entry removes its assignments. |
+| Workspace | `parsers`, `imports`, `transactionHistory`, `merchants`, `categories`, `tags`, `helpers`, `parserTagVersion`, optional `pendingImport` | `parserTagVersion: 1` marks that parsers have editable tags. `v2` data without it is converted when loaded and stored with the next change. |
+| Parser | `id`, `name`, `code`, `tagIds` | Names have 1–60 characters and are unique ignoring case, width and outer spaces. At least one tag is required. |
+| Import | `id`, `parserId`, `sourceParserName`, `importedAt`, `sourceFile`, `fingerprint`, `currency`, `transactions`, `originalParsedData`, `rowTags`, `defaultTagIds`; optional `issuer`, `accountId`, `statementType`, `period`, `excludedRowIndexes`, `reconciliationDecisions`, `merchantDecisions` | A saved statement, newest first. |
+| Statement row | `date`, `description`, `amount`, `direction`, `balance`, optional `time`, `reference` | Identified by statement ID and position. A missing balance is `null`. |
+| Row tags | `accountTag`, `tagIds` | The account tag is stored by name because it is part of matching. `tagIds` holds only the extra tags that are not statement defaults. [Renaming a tag](Using-Ledger.md#categories--tags) does not change it. |
+| Transaction | `id`, `sourceIds`, `merchantId`, `title`, `description`, `categoryId`, `tagIds`, `time`, `timeSource`, `enriched`; optional `helperIds`, `corrections`, `deleted` | One real payment, linked to one or more statement rows. |
+| Merchant | `id`, `name`, `nickname`, `aliases`, `defaultTitle`, `defaultDescription`, `categoryId`, `tagIds`, `fields` | `name` comes from the statement and does not change. Custom fields hold a `name` and `value`. |
+| Category, tag | `id`, `title`; `id`, `name`, `color` | Referred to by ID. New tags start as `#6043cd`. |
+| Helper | `id`, `source.file`, `originalParsedData`, `date`, `time`, `spentFrom`, `merchantAlias`, `amount`, `currency`, `direction` | `amount` is in paise. The original row is kept. |
 
-Parser names and IDs are joined onto rows for display. Editing a parser keeps its UUID and transaction history. Renaming updates the displayed label without rewriting saved rows. Expenses and Merchants use reconciled debits; Credits uses reconciled credits. Totals use whole minor units (`BigInt`) to avoid floating-point rounding and are kept separate by currency. Manually marking or resetting enrichment changes only `enriched`; it keeps the stored time, time source and other details.
+### Pending review
+
+`pendingImport` stores the one open review:
+
+| Field | Purpose |
+| --- | --- |
+| `batchId` | Identifies the review, so old summary links cannot open a different one. |
+| `revision` | Changes with every review action, and with other changes that can affect the review, such as merchant edits and deletions. Guards against out-of-date tabs. |
+| `statements` | New statements in full, or `{ id, fingerprint, replay: true }` for one that is already saved. |
+| `decisions`, `merchantDecisions` | Your choices for overlaps and merchants, by row. |
+| `excludedRowKeys` | Rows left out of the import. |
+| `edits` | Row edits, stored as differences so that later merchant defaults still apply to untouched fields. |
+| `labels` | Categories and tags created in the review but not yet saved. |
+| `enrichment` | Run ID, how many helper records it covers, and choices between helpers. |
+
+## Statement rows and transactions
+
+A **statement row** is evidence and is not rewritten by edits. A **transaction** is what Expenses and Credits show.
+
+- Date, amount, currency and direction come from the transaction's first source row. Approved changes are stored in `corrections` and affect only what is displayed; matching keeps using the original values.
+- `timeSource` is `actual` when the time came from a statement, a helper or an edit. Otherwise it is `assumed`, with 12:00 AM.
+- `enriched` protects a transaction from later enrichment runs. Editing it, or changing its category or tags in bulk, sets it to `true`. **Mark as enriched** and **Reset enrichment** change nothing else.
+- Changing merchant defaults does not change saved transactions, except that a later enrichment run can apply them to ones that are not enriched.
+
+## Money, dates and times
+
+- Amounts are text with two decimals and are totalled with `BigInt`, never floating-point numbers. Totals are kept separate for each currency.
+- INR is shown as `Rs. 1,25,000.50`.
+- Dates are stored as `YYYY-MM-DD` and formatted in UTC, so the day never shifts.
+- Times are shown as `hh:mm AM/PM`. Seconds are kept if the time is not changed.
+
+## Duplicate handling
+
+| Case | Result |
+| --- | --- |
+| Same PDF, any filename or parser | Its stored rows are reused. No second archive entry is made. |
+| Different PDFs covering the same payment | Both rows are archived and linked to one transaction. See [Reconciliation](Import-and-Parsers.md#reconciliation). |
+| Same PDF after deleting a transaction | The transaction is restored on save. |
+| Same PDF with rows excluded earlier | The excluded rows stay out and are not shown. To bring one back, delete that statement and import the PDF again. |
+| PDF whose rows were all excluded | The statement is not saved, so it counts as new next time. |
+| Helper record already saved | Skipped. |
+
+## What deleting does
+
+| Action | Removed | Kept |
+| --- | --- | --- |
+| Delete an expense or credit | It disappears from Expenses or Credits (marked `deleted`). | The statement row. Import the PDF again to restore it. |
+| Delete one statement | Its rows, transactions found only in it, and any part of the pending review that depends on them. | Transactions backed by another statement. |
+| Delete all imported statements | All statements and transactions. | Parsers, merchants, labels, helpers and the pending review. |
+| Delete helper records | The records and their links. | Saved transaction times. The pending review updates. |
+| Delete a parser | The function. | Its tags, statements and transactions, which show the original parser name. |
+| Delete a merchant | The profile. | Its transactions, which show their statement names and are grouped as **Unassigned** in the Merchant filter. |
+| Delete a category or tag | The label and its use on merchants and saved transactions. For tags, also its use in statements and the pending review. | The transactions and merchants. A tag used by a parser cannot be deleted until it is removed from that parser. |
+| Reject an import | The pending review, including edits and new labels. | Everything saved, including merchant profiles edited from the review. |
+
+## Changes from more than one tab
+
+- Every write reads the latest saved data first. Web Locks run writes one at a time where the browser supports them.
+- These are refused with a message if the data changed since you opened them: review actions, saving or rejecting an import, editing a transaction, merchant, parser or label, merging, and deleting a parser or merchant.
+- Bulk label changes are refused only if a selected transaction no longer exists. Deletions, enrichment status changes and label deletions apply to the latest data without that check.
+- Saving an import commits its rows, transactions, merchants and labels in one write, so it either fully succeeds or leaves the review as it was.
+
+## Backup file
+
+**Backups** downloads `ledger-backup-YYYY-MM-DD.json`. The date is in UTC.
+
+```json
+{
+  "format": "ledger-workspace-backup",
+  "version": 1,
+  "exportedAt": "2026-12-26T10:30:00.000Z",
+  "workspace": {}
+}
+```
+
+- `workspace` is the full document described above, including parser code, helper records and the pending review. Original PDFs are not included.
+- The file is not encrypted.
+- Restoring **replaces** the workspace; it does not merge.
+- The file is checked first: format, version, the shape of every record, and the links from transactions to statement rows and merchants. A file that fails changes nothing. Links to categories and tags are not checked.
+- If the workspace changes after you choose the file, the restore is refused and you choose the file again.
+
+When the saved shape changes, update the checks in [workspaceBackup.js](../src/workspaceBackup.js) and decide whether `version` must change.
 
 ## Transaction JSON
 
-The archive export exposes a flat array. Example for one saved statement row:
+The archive's **Download JSON** writes `transactions.json`, a flat array of statement rows:
 
 ```json
 [
@@ -41,28 +128,8 @@ The archive export exposes a flat array. Example for one saved statement row:
 ]
 ```
 
-The example UUID is illustrative. Preview JSON also includes the review outcome, normalized time, time source, original merchant alias and funding label. Selected expense exports include the stable transaction ID and original parser data. Neither export is a full workspace backup.
+`time` and `reference` appear when the statement has them. Excluded rows are left out.
 
-Do not convert monetary strings to floating-point values in storage or the export. The UI formats the values for display with `Intl` and adds a minus sign for debits or plus for credits. ISO dates are interpreted in UTC for display to keep the calendar day consistent across time zones.
+**Copy JSON format** on Expenses and Credits copies the selected transactions instead. Those also include the transaction ID, merchant, title, category, tags, time details and the parser's original output.
 
-## Confirmation, duplicate handling, and retries
-
-1. Preview validates the selected parser and reconciles the results against pending and saved transactions. The committed archive and history stay unchanged. Later parser edits do not rewrite staged results.
-2. Save checks the review revision, parser issues and unresolved conflicts, then commits the history and source records and clears the review in one write. Reject checks the revision and clears only the pending review.
-3. Reuploading an identical PDF reuses the known source rows, regardless of filename or current parser code. It does not add a second archive entry. A row linked to a deleted transaction can restore it.
-4. When available, the Web Locks API serializes workspace changes. Browsers without Web Locks use a direct write without the same cross-tab serialization.
-5. A failed final save leaves the already-persisted review available for retry, including after a reload. Browser `storage` events refresh other open tabs on the same origin after a successful write.
-
-## Overlapping statements
-
-Different PDFs retain every parsed row in the archive. The history pairs occurrences one-to-one using the funding account, exact date, direction, currency, exact amount and normalized merchant text. The account is scoped by issuer when a stable account ID is available, or by parser otherwise; a parsed funding label further distinguishes accounts. An actual time or reference is stronger evidence. Competing matches and conflicting facts linked by a reference are shown for review before saving.
-
-Merchant aliases can establish the merchant match for overlap checks. A fuzzy suggestion does not establish identity until confirmed. Merchant merges update `merchantId` on linked records and preserve their original source and transaction-specific fields.
-
-## Lifespan and browser origin
-
-- Data stays with the browser profile and origin (scheme, host, and port). `http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:4173`, and the test origin are separate workspaces.
-- Refreshing restores confirmed saves. Clearing site data, switching profiles, or changing the origin can leave the current page without the earlier data. There is no cross-device sync.
-- If the saved JSON cannot be read, Ledger displays a workspace error instead of overwriting it. Clearing browser storage starts a fresh workspace.
-- **Manage local data** lists saved helper rows and statements and links to the other data pages. Deleting a helper removes its matching links and updates the pending review without changing saved transaction times. Deleting one statement removes its source rows; transactions still backed by other saved rows are kept.
-- Deleting a parser keeps its past rows and their original parser name. Deleting a merchant profile leaves its saved transactions unassigned. The transaction archive can still delete all saved statements after confirmation. Clearing site data removes all saved records for that origin.
+Neither export can be restored. Only a backup file can.

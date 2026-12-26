@@ -2,115 +2,223 @@
 
 [Wiki home](Home.md)
 
-## Navigation
+## Pages
 
-| Page | Link fragment | Purpose |
+| Page | Link | Purpose |
 | --- | --- | --- |
-| Statement imports | `#import` or the root URL | Add PDFs to a single review, then save or reject the batch. |
-| Expenses | `#expenses` | Review saved debit transactions and narrow them by search, month, parser, or merchant. |
-| Credits | `#credits` | Review saved credit transactions separately, with their own filters and total. |
-| Merchants | `#merchants` | See expense counts and amounts grouped by the descriptions in the PDFs. |
-| Categories & Tags | `#labels` | Add, edit, and delete merchant categories and coloured tags. |
-| Parser Library | `#parsers` | Add, edit, view, and copy JavaScript parser functions. |
+| Statement imports | `#import`, the start page | Add PDFs and helper data to one review, then save or reject it. |
+| Expenses | `#expenses` | Money out. |
+| Credits | `#credits` | Money in, including refunds. |
+| Merchants | `#merchants` | Merchant profiles, defaults and totals. |
+| Categories & Tags | `#labels` | Manage labels. |
+| Parsers | `#parsers` | The Parser Library: functions that read your statements. |
+| Backups | `#export-workspace` | Save or restore everything in Ledger. |
 
-The application opens on Statement imports. Read [Development and testing](Development-and-Testing.md) for startup commands.
+These pages open from within the others:
 
-On phones, the pages are available from the bottom navigation. Transaction and merchant rows stack into cards when space is tight. Use **Choose PDF** to open the phone's file picker.
+| Page | Link | Open it from |
+| --- | --- | --- |
+| Transaction archive | `#transactions` | **Manage saved statements** on Statement imports, or a parser's transaction count |
+| Local data | `#local-data` | **Manage local data** at the bottom of every page |
+| Merge Merchants | `#merge-merchants` | **Merge Merchants** on the Merchants page, once there are two |
+| Restore a backup | `#import-workspace` | The **Restore a backup** tab on Backups |
+
+On phones the main pages are in a bar at the bottom, tables become stacked rows, and the Expenses and Credits filters open from a **Filters** button beside the search box. The number on it shows how many filters are active.
+
+## First use
+
+1. [Add a parser](#parser-library) for your bank's statement.
+2. Import a statement PDF and check the preview.
+3. Save it, then browse Expenses and Credits.
+4. [Download a backup](#backups).
 
 ## Statement imports
 
-1. Click **Choose PDF** or drop a single PDF into the upload area. The limit is 25 MiB, shown as **25 MB** in the form.
-2. Click **Preview transactions**. If multiple parsers match, choose one. In **Tag statement transactions**, all parser tags are already selected. The first tag is the account used for matching. Remove tags you don't need, search for saved tags, or add a new tag from the search menu. Select all rows to apply the same tags to every transaction in the statement. Keep at least one tag before clicking **Add to review**.
-3. Repeat for any other statements you want to review together. The pending review remains available after a reload.
-4. Use **Edit** on any preview row to change its time, title, description or labels. Date, amount, currency and direction are disabled until you select **Edit statement facts**. Corrections are stored on the transaction, with the original statement kept in the archive. An edit does not resolve any red conflict or fuzzy match.
-5. Resolve red conflicts and fuzzy merchant matches. Missing titles or categories show a yellow warning and can still be saved. Description is optional. Saving a row edit accepts the time shown, including the default 12:00 AM.
-6. Click **Save transactions** to commit the batch, or confirm **Reject import** to clear the pending review. Previously saved statements and merchant profiles are kept when you reject a batch.
+1. Choose or drop one PDF, up to 25 MB, and click **Preview transactions**. If several parsers match, choose one.
+2. In **Tag statement transactions**, keep or change the tags. The first tag is the account, so use the same one each time for that account. To tag only some rows, select them, change the tags and click **Apply tags**.
+3. Click **Add to review**. Repeat for more PDFs; they collect in the same review.
+4. Resolve anything that blocks saving, and make any edits.
+5. Click **Save transactions** to save everything, or **Reject import** to discard the review.
 
-Choosing another PDF keeps the existing preview rows. Reuploading an identical PDF reuses the original rows and can restore a deleted transaction without creating another statement entry. If some rows cannot be read, Ledger shows the readable rows and the reported issues, and disables saving the batch.
+The review is kept if you reload or close the page. A PDF you have already imported skips the tag step.
 
-Click a count in the statement or enrichment summary to open its filtered rows in a new tab. Statement counts describe parsed rows; warning and enrichment counts can describe the same rows. **Review rows** and **Direction** let you filter the preview directly. Filters do not change the batch that **Save transactions** or **Reject import** acts on. After saving, the summary links open the affected expenses or credits.
+### Row states
 
-Click a merchant in the preview to see its saved expenses. **Use this** opens the preview editor with the previous title, description, category, and tags, while keeping the current transaction’s date, time, and amount.
+| State | Meaning | Blocks saving |
+| --- | --- | --- |
+| New transaction | Will be added. | No |
+| Confirmed duplicate | Already saved; nothing is added. | No |
+| Restore transaction | Matches one you deleted, and will bring it back. | No |
+| Existing transaction | A saved transaction that enrichment can update. | No |
+| Some details are missing | No title or category yet (yellow). | No |
+| Time is assumed | The title and category are filled in, but the time is still the default 12:00 AM (yellow). | No |
+| Merchant suggestion | A similar merchant exists (yellow). Use **Review merchant match**. | Yes |
+| Needs resolution | An unclear overlap, merchant or helper match (red). Use the button on the row. | Yes |
+| Excluded from import, or Timestamp update skipped | Left out by you. | No |
 
-Use **Exclude row** to skip a transaction or timestamp update without resolving its matches. Excluded rows move to the bottom and are highlighted in red. Choose **Include row** to undo the exclusion before saving. Excluding a preview row leaves any already-saved transaction intact.
+A statement with read issues also blocks saving, whatever its rows show.
+
+#### Why an assumed time is yellow
+
+Time, title and category are all expected. A missing time can be given a default of 12:00 AM, but a missing title or category cannot be guessed, so it stays blank.
+
+- **You save an edit:** the time shown counts as accepted, even if you left it at 12:00 AM. The row is no longer yellow once it has a title and category.
+- **A merchant's defaults fill in the title and category:** the row stays yellow, because you have not confirmed the time.
+- **A helper supplies the time:** the time is real, so only a missing title or category keeps the row yellow.
+
+### Row actions
+
+- **Edit** changes the time, title, description, category and tags. Choose **Unlock statement facts** to correct the date, amount, currency or direction. **Reset and lock** discards changes to those fields made since you opened the editor, not corrections saved earlier. The original statement row is never changed.
+- **Exclude row** leaves a row out without resolving its matches. Excluded rows move to the bottom, and **Include row** brings them back. Excluding a row does not affect a transaction that is already saved. Once the import is saved, excluded rows stay out when you import the same PDF again.
+- **Click the merchant name** to see its earlier expenses. **Use this** opens the editor with that expense's title, description and category, and adds its tags to the row's own. If the accounts differ, the earlier account's tag is left out. The current date, time and amount are kept.
+- **Edit → Edit merchant** updates the merchant profile. It saves immediately, separately from the import, and stays saved if you reject the import.
+- **Edit → Edit merchant → Link to an existing merchant** remembers an unfamiliar statement name as an alias of a merchant you already have. It is offered only on new rows whose name does not already belong to a saved merchant.
+
+Saving an edit accepts the time shown, even the default 12:00 AM, and marks the transaction enriched. An edit does not resolve a conflict. Editing a duplicate, restored or existing row changes the saved transaction once you save the import.
+
+### Review filters and summary
+
+**Review rows** and **Direction** filter the preview. Saving and rejecting always apply to the whole review. Each count in the summary opens its rows in a new tab. After saving, the counts link to the affected expenses or credits.
 
 ### Helper data
 
-1. In **Import helper data**, click **Download sample** for the required JSON structure. Use **Choose JSON** to open a `.json` file up to 25 MB.
-2. Review the validated rows and click **Add helpers** to retain them. Cancelling the review leaves the file unimported.
-3. Click **Enrich Data** in the statement review. It is available once at least one helper has been added. Ledger finds candidates by exact date, amount, currency and direction, then compares merchant names when more than one match is plausible.
-4. Open **Resolve helper match** on a red row. An unclear match or an account-tag mismatch needs your decision. Choose a helper or keep the current time.
+Helper data adds real times to transactions when the statement only prints dates.
 
-Each row requires `date`, `time`, `spentFrom` (your funding account), `paidTo` (the merchant or other party), `amount` and `transaction_type` (`debit` or `credit`). For INR use a decimal string such as `"1249.24"` with no commas or currency prefix. For another currency, supply a `currency` field or prefix the amount (for example, `"USD 12.50"`). Helper imports never create transactions, and the records stay available after saving or rejecting a statement batch.
+1. Under **Import helper data**, use **Download sample** to see the format, then **Choose JSON** (up to 25 MB).
+2. Check the rows and click **Add helpers**. Cancelling keeps nothing.
+3. In the review, click **Enrich Data**.
+4. For each **Resolve helper match**, pick a time or keep the current one.
 
-### Manage local data
+Helpers never create transactions, and they stay saved for later imports. See [Helper data](Import-and-Parsers.md#helper-data) for the format and matching rules.
 
-Click **View saved helpers** below the helper upload, or **Manage local data** at the bottom of any page. Ledger saves this data in your current browser profile for this site address.
+## Expenses and Credits
 
-- In **Saved helper records**, open **View JSON** to inspect a row. Select individual rows or select all, then click **Delete selected helpers**. Saved transaction times stay in place. A pending enrichment review updates using its remaining helpers.
-- In **Saved statement files**, use **View rows** or **Delete statement**. Deleting one file removes transactions supported only by that file; overlapping transactions backed by another saved statement stay.
-- **Parser Library** can delete parser code and keep the statements it already read. **Merchants** can delete a profile and leave the transactions under their original statement merchant names. **Categories & Tags** can delete individual labels.
-- **Expenses** removes selected transactions from spending views while keeping their statement evidence. **Reject import** discards the pending statement review.
-
-## Saved transactions and JSON
-
-- Open the transaction archive at `#transactions` or select a parser's transaction count in **Parser Library**.
-- The archive contains all saved rows, including credits. **All parsers** shows everything; choosing a parser filters the table, JSON view, and download together.
-- **Download JSON** writes `transactions.json` for the current archive selection. Each row identifies the source filename and parser. No PDF bytes are in the JSON.
-- Downloads are available after saving, from the archive. The review step shows JSON for inspection before committing. The [JSON contract](Data-and-Storage.md#transaction-json) lists the exact fields.
-- In **Statement imports → Manage saved statements**, select **Delete all imported statements** and confirm to clear the saved statements and transactions across all parsers. Saved parser functions and merchant details are kept.
-
-## Expenses and credits
-
-**Expenses** lists saved debits. **Credits** lists saved credits, including refunds. Each view calculates its own total. Expand a row to see its statement filename and parser.
-
-Both views use the [reconciled history](Data-and-Storage.md#overlapping-statements). The archive keeps all source rows for each statement.
-
-Click an expense row to see its labels, merchant details and original statement alias. **Edit expense** uses the same editable details and locked statement facts as the preview. Saving a manual edit marks the transaction enriched. The trash icon removes it from spending views while keeping the source row. Reimport the statement to restore the expense.
-
-Displayed times use `hh:mm AM/PM`. Rupee amounts use Indian grouping, such as `Rs. 1,25,000.50`. Enter amounts without commas or a currency prefix when editing.
-
-Use the checkboxes to select expenses. The top checkbox selects all visible results; click it again to clear the selection. Changing filters clears the selection. Bulk actions can delete the selected expenses, change their category, or add tags alongside their existing tags. To clear the category, choose **Unassign category** from the **Change category** dropdown and click **Apply**. To remove all tags from the selection, use **Unassign tags** inside **Assign tags**. **Advanced** downloads the selection as a PDF or copies it as JSON.
-
-Click a row’s **Not enriched** badge to protect it from future automatic enrichment, or **Enriched** to make it eligible again. To set the status for multiple rows, select them and choose **Mark as enriched** or **Reset enrichment**. Confirming changes the status only. The timestamp and other fields remain as they were until a future enrichment run updates an eligible transaction.
+Both pages work the same way, with separate totals. The total covers only the rows that match your filters.
 
 | Control | Behaviour |
 | --- | --- |
-| Search expenses | Matches a substring of the description, parser name, or filename. Case, leading/trailing whitespace, and repeated whitespace do not affect matching. |
-| Month | Offers the months present in saved expenses, most recent first. The filter uses the transaction date, not the statement period or the date of import. |
-| Parser | Shows expenses tagged with the selected saved parser. |
-| Merchant | Filters by the linked merchant identity. |
-| Sort by | Newest first (default), oldest first, highest amount, or lowest amount. Amount sorts use the debit magnitude; equal amounts are ordered newest first. |
-| More filters | Set an inclusive date range, filter by account or classification tag, select enriched or not enriched, find merchants with or without a nickname, or look for missing titles, descriptions, or categories. |
-| Reset | Clears search and filters and restores the default date sort. |
+| Search | Title, description, merchant, statement name, parser or PDF filename. Ignores case and extra spaces. Cleared when you leave the page. |
+| Parser, Merchant | Show one parser or merchant. |
+| Sort by | Newest, oldest, highest or lowest. |
+| More filters | Account tag, one or more classification tags, enrichment status, merchants with or without a nickname, and missing title, description or category. |
+| Reset | Clears the search, filters and sorting, and returns to the current month. |
 
-Filters can be combined. The result count and total use only matching rows. If none match, Ledger omits the total. Filters are kept in the page link, so they survive a reload. The search box resets when you leave or reload the page.
+With several classification tags, a transaction needs only one of them to be shown.
 
-Example link: `#expenses?month=2026-09&sort=highest`.
+Filters are kept in the page address, so they survive a reload and can be bookmarked. Example: `#expenses?from=2026-09-01&through=2026-09-30&sort=highest`.
+
+### Choosing dates
+
+The calendar at the top decides which dates are shown. It opens on the current month, from the first day to the last.
+
+| Action | Result |
+| --- | --- |
+| Click a date, then another | Shows everything between them, including both days. The earlier date is always the start, whichever you click first. Click the same date twice for one day. |
+| Left or right arrow | Shows that whole month. If you have clicked only one date, it just turns the page so the second date can be in another month. |
+| Click the month name | Opens the year and month picker. Choosing a month works like the arrows. |
+| Select all of (month) | Selects the month on the calendar from its first day to its last. Also cancels a first date that is waiting for a second. |
+| This month | Returns to the current month. |
+| All time | Sets the dates to your first and last transaction. |
+
+The list changes after the second click; press Escape to cancel the first. A pink dot marks days and months with transactions. Links from Merchants and from a saved import open with **All time**, so older transactions are not hidden.
+
+### Working with a row
+
+- Click a row to see its merchant details, statement file, parser and account.
+- The pencil opens the same editor as the import review.
+- The bin removes it from the page after confirmation. Import the statement again to restore it.
+- The **Enriched** or **Not enriched** badge controls whether later enrichment can update the transaction. Changing it does not alter the time or other details.
+
+### Bulk actions
+
+Select rows with the checkboxes; the top one selects every visible row. Changing a filter clears the selection.
+
+| Action | Effect |
+| --- | --- |
+| Delete | Removes the selected rows from the page. |
+| Change category | Sets one category, or **Unassign category**. |
+| Assign tags | Adds tags to the existing ones. **Unassign tags** removes them all. |
+| Mark as enriched, Reset enrichment | Changes only the enrichment status. |
+| Advanced → Export as PDF | Downloads `expenses.pdf` or `credits.pdf`. |
+| Advanced → Copy JSON format | Copies the rows. If the clipboard is blocked, the text is shown for manual copying. |
+
+Changing the category or tags in bulk also marks the transactions enriched.
+
+### Entering a time
+
+Type the hour and minute, and choose AM or PM. The cursor moves to the minutes once the hour is complete. A time is required.
 
 ## Merchants
 
-Ledger links imported transactions to a merchant. Exact matching uses the original name and aliases, ignoring case and extra spaces. A fuzzy suggestion appears as a blocking yellow row. Confirm it, select a different merchant, or create a new merchant.
+The directory lists every merchant profile with its number of expenses and total spent. Credits are not counted. Click a row for its details and **View expenses**.
 
-Use the pencil icon to configure the nickname, default title and description, category, tags and custom fields. Type a merchant alias and press Enter to add it. A nickname immediately changes the displayed name on linked transactions. Defaults are copied to new transactions; changing a default does not rewrite historical transaction values.
+Use the pencil to edit:
 
-In an import, open **Edit** on a transaction and choose **Edit merchant** to save the profile separately. New or eligible rows already in the preview pick up changed defaults immediately and keep their individual edits. The edit dialog lists missing details and points to the action for any unresolved match. The merchant profile remains saved if you reject the import. For an unrecognised statement name, choose **Link to an existing merchant** to remember it for future imports without moving saved transactions. If the name already belongs to a saved profile, use **Merge Merchants** to combine the profiles.
+| Field | Effect |
+| --- | --- |
+| Nickname | Replaces the statement name everywhere it is displayed. A merchant with a nickname counts as **Known** in the filters. |
+| Default title, description, category and tags | Filled in on new transactions. Saved transactions do not change, but [enrichment](Import-and-Parsers.md#enrichment-rules) can apply defaults to ones not marked enriched. |
+| Aliases | Other statement names for the same merchant. Press Enter after each. A name can belong to only one merchant. |
+| Custom fields | Any extra details, as a name and a value. |
 
-Use **Merge Merchants** to select one primary merchant, then select the others to merge into it. Configure and review the surviving merchant, aliases and counts before submitting. The merge relinks transactions and keeps their original statement aliases and transaction fields.
+Deleting a merchant keeps its transactions. They show their statement names, and the Merchant filter groups them as **Unassigned**.
 
-Select **View expenses** in an expanded merchant row to filter by its ID. You can combine that selection with a month or parser, or use **Show all expenses** to clear it.
+### Merge Merchants
+
+1. Choose the merchant to keep.
+2. Choose one or more to merge into it.
+3. Review the final profile and the number of transactions that will move, then click **Merge merchants**.
+
+The merged names become aliases, so future imports recognise them. Transactions keep their own titles, labels and statement names. A merge cannot be undone, so download a backup first if you are unsure.
 
 ## Categories & Tags
 
-Categories have a title. Tags have a name and colour and appear as pills in merchant details. Renaming an entry updates it wherever it is used. Deleting an entry requires confirmation and removes it from every merchant that uses it.
+- A transaction has one category and any number of tags. A tag has a name and a colour.
+- You can also create either while editing: type a new name in the picker and choose **Add**.
+- Renaming or recolouring a label updates it everywhere it is shown as a label. Deleting removes it from every merchant and saved transaction.
+- **Renaming a tag does not rename the account on rows already imported.** The account is stored separately by name and is part of overlap matching. If you rename an account's tag, later statements use the new name and will not be matched with earlier ones, so overlapping payments are added again. Keep account tag names stable.
+- Titles and names must be unique, ignoring capital letters.
+- **Used by a parser** means the tag cannot be deleted until you remove it from that parser.
 
 ## Parser Library
 
-1. Click **Add parser**. To generate a new function, click **Copy Claude prompt**, then **Open Claude**.
-2. Paste the prompt in Claude, attach one statement PDF, and send it. The PDF is the only example needed.
-3. Paste the JavaScript Claude returns into **Parser function**, give the parser a name, and click **Save parser**. You can also paste a function you already have; see the [parser contract](Import-and-Parsers.md#custom-parser-contract).
+1. Click **Add parser**, then **Copy Claude prompt** and **Open Claude**.
+2. Paste the prompt there and attach one statement PDF. This sends the PDF to Claude, so use a redacted copy if you prefer, or write the function yourself.
+3. Paste the returned JavaScript into **Parser function**, name it and choose its tags. With no tags, Ledger uses a tag with the parser's name, creating it if needed.
+4. Click **Save parser**, then test it with a real preview.
 
-- Preview the PDF in **Statement imports** to check the extracted rows and the automatic match.
-- **View parser code** expands the source. **Copy code** copies the saved function to the clipboard.
-- **Edit parser** lets you update the function or its name. Renaming updates the label on past imports. Code changes apply to future previews; existing transaction values are retained.
-- The transaction-count link opens the archive filtered to that parser.
+- **Edit parser** applies to future previews. Saved and pending rows keep their values, tags and account. A new parser name also appears on past imports.
+- **Copy code** and **View parser code** show the exact saved function.
+- **Delete parser** keeps its tags, statements and transactions.
+- Only one parser can be edited at a time. Leaving the page discards unsaved changes.
+
+See the [parser contract](Import-and-Parsers.md#custom-parser-contract) for the function's input and output.
+
+## Transaction archive
+
+The archive shows the rows from every saved statement, including overlapping copies, but not excluded rows. Filter by parser, switch between **Table** and **JSON**, or use **Download JSON**.
+
+**Delete all imported statements** removes every statement and transaction after confirmation. Parsers, merchants, labels and helper records are kept.
+
+## Local data
+
+- **Saved helper records:** view the original JSON, or select and delete records. Saved transaction times are kept.
+- **Saved statement files:** view one statement's rows, or delete it. Transactions that also appear in another saved statement are kept.
+
+[What deleting does](Data-and-Storage.md#what-deleting-does) lists the effect of every delete action.
+
+## Backups
+
+The page has two tabs: **Save a backup** and **Restore a backup**. Each lists what its backup contains, leaving out anything with a count of zero.
+
+**Download backup** saves one file with everything in Ledger: transactions, statements, parsers, merchants, labels, helpers and any pending review. It is not encrypted and contains your financial data, so keep it somewhere private. Original PDFs are not included.
+
+To restore or move to another browser:
+
+1. On **Backups**, open **Restore a backup** and click **Choose backup file**.
+2. Check what’s inside.
+3. Click **Restore workspace** and confirm.
+
+Restoring replaces everything in the current browser. Download a backup of it first if you might need it. Only restore files you trust, because they can contain parser code.
+
+**Download JSON** and **Copy JSON format** are for using transactions elsewhere. They cannot be restored.

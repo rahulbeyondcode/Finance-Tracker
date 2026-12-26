@@ -209,7 +209,7 @@ export default function App() {
               <p>{description}</p>
             </div>
             {!merge && (expensePage || creditPage || pageId === "merchants") && (
-              <a className="button secondary" href="#import"><FileUp size={17} /> Import a statement</a>
+              <a className="button secondary intro-import" href="#import"><FileUp size={17} /> Import a statement</a>
             )}
             {pageId === "import" && imports.length > 0 && (
               <a className="button secondary" href="#transactions"><ReceiptText size={17} /> Manage saved statements</a>

@@ -448,6 +448,14 @@ export async function hideExpenses(keys) {
   }, "The selected expenses could not be deleted. Browser storage may be disabled or full.");
 }
 
+// Adds or removes one ID in a list that decides what Analytics counts. Transactions do not change.
+export async function saveAnalyticsSettings(field, id, add) {
+  return updateWorkspace((workspace) => {
+    const others = (workspace.analytics?.[field] ?? []).filter((entry) => entry !== id);
+    return { workspace: { ...workspace, analytics: { ...workspace.analytics, [field]: add ? [...others, id] : others } } };
+  }, "This choice could not be saved. Browser storage may be disabled or full.");
+}
+
 export async function setTransactionEnriched(keys, enriched) {
   return updateWorkspace((workspace) => {
     const selected = new Set(keys);

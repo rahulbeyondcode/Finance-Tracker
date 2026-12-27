@@ -34,6 +34,7 @@ The handoff records what was agreed; the wiki describes what the code does. Late
 | Reconciliation | Overlapping statements produce one transaction per real payment. Ambiguous or conflicting matches block saving until you decide. |
 | Helper data and enrichment | A JSON file in a common format, prepared from any source, adds real times to statement transactions. It never creates transactions. |
 | Expenses and Credits | Separate views with search, filters, sorting, totals, editing, bulk actions, and PDF or JSON export. |
+| Analytics | Totals, trends, repeating payments and statement gaps, with card bills and own transfers left out. |
 | Merchants | Stable merchant profiles with nicknames, aliases, defaults and custom fields. Similar names are suggested, and profiles can be merged. |
 | Categories & Tags | One category and any number of coloured tags per transaction. |
 | Parser Library | Add, edit, tag, copy and delete parser functions, with a ready-made Claude prompt for writing one. |
@@ -50,7 +51,7 @@ The handoff records what was agreed; the wiki describes what the code does. Late
 ## Current limits
 
 - Each statement layout needs a matching saved parser. Scanned and password-protected PDFs are not supported.
-- Transfers between your own accounts are not detected, so they count in the Expenses and Credits totals. Refunds appear in Credits and are not subtracted from spending.
+- Transfers between your own accounts are left out only in Analytics. They still count in the Expenses and Credits totals. Refunds appear in Credits and are not subtracted from spending.
 - Printed balances are kept as evidence for matching. Ledger does not check that a statement adds up.
 - INR is the default everywhere. Other currency codes are accepted and totalled separately, but amounts always use two decimal places.
 - Data lives in one browser profile at one address. Use [Backups](Using-Ledger.md#backups) to move or protect it.

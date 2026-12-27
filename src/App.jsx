@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownToLine, ArrowLeft, ChevronRight, CircleAlert, FileUp, HardDrive, Layers3, LockKeyhole,
+  ArrowDownToLine, ArrowLeft, ChartColumn, ChevronRight, CircleAlert, FileUp, HardDrive, Layers3, LockKeyhole,
   ReceiptText, Store, Tags,
 } from "lucide-react";
+import Analytics from "./Analytics.jsx";
 import Labels from "./Labels.jsx";
 import LocalData from "./LocalData.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
@@ -26,6 +27,11 @@ const pages = {
     title: "Credits",
     description: "See credit transactions reconciled across your saved statements.",
     Icon: ArrowDownToLine,
+  },
+  analytics: {
+    title: "Analytics",
+    description: "See where your money goes, what repeats and what changed.",
+    Icon: ChartColumn,
   },
   merchants: {
     title: "Merchants",
@@ -65,7 +71,7 @@ const mergePage = { title: "Merge Merchants", description: "Keep one merchant an
 const dataPage = { title: "Local data", description: "See what Ledger keeps in this browser and remove individual records." };
 
 const navGroups = [
-  { id: "nav-transactions", title: "Transactions", links: ["expenses", "credits"] },
+  { id: "nav-transactions", title: "Transactions", links: ["expenses", "credits", "analytics"] },
   { id: "nav-library", title: "Library", links: ["merchants", "labels", "parsers"] },
 ];
 
@@ -254,6 +260,10 @@ export default function App() {
               rows={history.filter(({ direction }) => direction === (creditPage ? "credit" : "debit"))}
               merchants={merchants} taxonomy={taxonomy} params={params}
               onParamsChange={updatePageParams} onMerchantSave={updateSavedWorkspace} />
+          )}
+          {pageId === "analytics" && (
+            <Analytics history={history} workspace={saved.data} params={params}
+              onParamsChange={updatePageParams} onSave={updateSavedWorkspace} />
           )}
           {pageId === "merchants" && (merge
             ? <MergeMerchants merchants={merchants} transactions={transactionHistory} taxonomy={taxonomy} onSave={updateSavedWorkspace} />

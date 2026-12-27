@@ -9,6 +9,7 @@
 | Statement imports | `#import`, the start page | Add PDFs and helper data to one review, then save or reject it. |
 | Expenses | `#expenses` | Money out. |
 | Credits | `#credits` | Money in, including refunds. |
+| Analytics | `#analytics` | Where the money goes, what repeats and what changed. |
 | Merchants | `#merchants` | Merchant profiles, defaults and totals. |
 | Categories & Tags | `#labels` | Manage labels. |
 | Parsers | `#parsers` | The Parser Library: functions that read your statements. |
@@ -147,6 +148,30 @@ Changing the category or tags in bulk also marks the transactions enriched.
 ### Entering a time
 
 Type the hour and minute, and choose AM or PM. The cursor moves to the minutes once the hour is complete. A time is required.
+
+## Analytics
+
+Everything on the page follows the period and account at the top. It opens on the latest month with transactions. Longer periods, financial years (April to March) and single months are in the list, and the arrows move one month at a time. Amounts are rounded to whole rupees. Most figures open the exact transactions behind them.
+
+| View | What it shows |
+| --- | --- |
+| Overview | Spent, money in, what is left over, daily average, month by month, the running total through a month, things worth a look, and how complete your statements are. |
+| Spending | Categories, merchants, accounts and tags; categories month by month; biggest payments; small and large payments. |
+| Habits | Repeating payments and when the next is due, spending by day, weekday and time, and merchants you had not paid before. |
+| Money in | Where money came from, the largest amounts, and money back from merchants you had paid. |
+
+### What is left out of totals
+
+A payment of Rs. 500 or more that reaches another of your accounts for the same amount, from a day before to 5 days after, is treated as a card bill or your own transfer. Neither side is counted. **Left out of totals** lists each one, and **Count it** puts it back. You can also leave out any tag, such as one for loans or investments. These choices are saved and included in backups. They change only Analytics; Expenses and Credits still total every row.
+
+### How figures are worked out
+
+- **Comparisons** use the period before, of the same length. If the latest month stops on the 14th, it is compared with the first 14 days of the month before. There is no comparison when the earlier period starts before your first statement.
+- **Money back** is any credit from a merchant you had already paid. It is shown separately and never subtracted from **Spent**.
+- **Repeating payments** go to one merchant at a steady interval (every 1, 2 or 3 months, or yearly), with every amount within half of the usual one. Three payments are needed, or two for yearly ones.
+- **Possible double charge** means the same amount, merchant, account and day. **Larger than usual** means at least Rs. 1,000 and three times what you normally pay there, after at least four other payments.
+- **Time of day** leaves out payments whose time is unknown or midnight.
+- **How complete is this?** covers the latest six months. A month counts as covered when at most five days are missing. Without a printed statement period, the first and last transaction dates are used.
 
 ## Merchants
 

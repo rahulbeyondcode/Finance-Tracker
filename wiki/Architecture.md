@@ -77,6 +77,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | --- | --- |
 | [Spending.jsx](../src/Spending.jsx) | The Expenses and Credits pages: search, filters, sorting and totals. |
 | [DateRangeCalendar.jsx](../src/DateRangeCalendar.jsx), [calendar.js](../src/calendar.js) | The Expenses and Credits calendar, its month and year picker, and the date range in the page address. Missing or invalid dates mean the current month. |
+| [Analytics.jsx](../src/Analytics.jsx), [AnalyticsCharts.jsx](../src/AnalyticsCharts.jsx), [analytics.js](../src/analytics.js) | The Analytics page, its charts, and every calculation behind it. |
 | [ExpenseBulkActions.jsx](../src/ExpenseBulkActions.jsx), [expenseExport.js](../src/expenseExport.js) | Row selection, bulk changes, and PDF and JSON export. |
 | [Transactions.jsx](../src/Transactions.jsx) | The shared transaction table, row states, table/JSON switch and transaction archive. |
 | [TransactionEditor.jsx](../src/TransactionEditor.jsx), [transactionEdit.js](../src/transactionEdit.js), [TimePicker.jsx](../src/TimePicker.jsx) | Editing a transaction or preview row, including locked statement facts and time entry. |
@@ -110,6 +111,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | --- | --- | --- |
 | `#import` | Statement imports. Also used for an empty or unknown route. | `review`, `direction`, `batch`, `run`, `section` |
 | `#expenses`, `#credits` | Expenses and Credits | `from` with `through`, or `dates=all`; `parser`, `merchant`, `sort`, `account`, `tag` (repeated for each one), `enrichment`, `familiarity`, `missing`, `selection`, `result` |
+| `#analytics` | Analytics | `view`, `period` (`YYYY-MM`, `3m`, `6m`, `12m`, `fy-YYYY` or `all`), `account`, `currency` |
 | `#merchants` | Merchants | None |
 | `#merge-merchants` | Merge wizard | None |
 | `#labels` | Categories & Tags | None |

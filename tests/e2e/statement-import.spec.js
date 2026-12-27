@@ -1162,7 +1162,7 @@ test("groups sidebar links and opens all workspace pages at mobile width", async
   await expect(links.first()).toHaveAccessibleName("Statement imports");
   await expect(links.first()).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("group", { name: "Transactions" }).getByRole("link"))
-    .toHaveText(["Expenses", "Credits"], { useInnerText: true });
+    .toHaveText(["Expenses", "Credits", "Analytics"], { useInnerText: true });
   await expect(navigation.getByRole("group", { name: "Library" }).getByRole("link"))
     .toHaveText(["Merchants", "Categories & Tags", "Parsers"], { useInnerText: true });
   await expect(links.last()).toHaveAccessibleName("Backups");
@@ -1171,6 +1171,7 @@ test("groups sidebar links and opens all workspace pages at mobile width", async
     ["Statement imports", "Import a statement"],
     ["Expenses", "No saved expenses yet"],
     ["Credits", "No saved credits yet"],
+    ["Analytics", "Nothing to analyse yet"],
     ["Merchants", "No merchants yet"],
     ["Categories & Tags", "No categories yet."],
     ["Parsers", "No saved parsers yet", "Parser Library"],

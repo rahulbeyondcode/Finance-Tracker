@@ -15,7 +15,8 @@
 
 | Record | Fields | Notes |
 | --- | --- | --- |
-| Workspace | `parsers`, `imports`, `transactionHistory`, `merchants`, `categories`, `tags`, `helpers`, `parserTagVersion`, optional `pendingImport` | `parserTagVersion: 1` marks that parsers have editable tags. `v2` data without it is converted when loaded and stored with the next change. |
+| Workspace | `parsers`, `imports`, `transactionHistory`, `merchants`, `categories`, `tags`, `helpers`, `parserTagVersion`, optional `pendingImport`, optional `analytics` | `parserTagVersion: 1` marks that parsers have editable tags. `v2` data without it is converted when loaded and stored with the next change. |
+| Analytics choices | `countedTransfers`, `leftOutTagIds` | Own transfers you chose to count, as pairs of transaction IDs, and tags left out of Analytics totals. |
 | Parser | `id`, `name`, `code`, `tagIds` | Names have 1–60 characters and are unique ignoring case, width and outer spaces. At least one tag is required. |
 | Import | `id`, `parserId`, `sourceParserName`, `importedAt`, `sourceFile`, `fingerprint`, `currency`, `transactions`, `originalParsedData`, `rowTags`, `defaultTagIds`; optional `issuer`, `accountId`, `statementType`, `period`, `excludedRowIndexes`, `reconciliationDecisions`, `merchantDecisions` | A saved statement, newest first. |
 | Statement row | `date`, `description`, `amount`, `direction`, `balance`, optional `time`, `reference` | Identified by statement ID and position. A missing balance is `null`. |

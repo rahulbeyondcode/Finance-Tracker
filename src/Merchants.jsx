@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Store } from "lucide-react";
+import { Collapse, preventRepeatClickSelection } from "./Disclosure.jsx";
 import Mascot from "./Mascot.jsx";
 import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
 import { TableCell } from "./Transactions.jsx";
@@ -11,13 +12,15 @@ function MerchantRow({ merchant, taxonomy, onSave }) {
   const detailsId = useId();
 
   return (
-    <tr role="row" className="merchant-summary-row" data-expanded={expanded || undefined}
-      onClick={() => setExpanded(!expanded)}>
+    <tr role="row" className="merchant-summary-row"
+      onMouseDown={preventRepeatClickSelection} onClick={() => setExpanded(!expanded)}>
       <TableCell className="description merchant-cell">
         <div className="merchant-summary">
           <MerchantDetailsToggle name={name} expanded={expanded} detailsId={detailsId} hasExtraDetails={merchant.hasExtraDetails} />
         </div>
-        {expanded && <MerchantDetails id={detailsId} merchant={merchant} taxonomy={taxonomy} showExpensesLink />}
+        <Collapse open={expanded} className="merchant-expand">
+          <MerchantDetails id={detailsId} merchant={merchant} taxonomy={taxonomy} showExpensesLink />
+        </Collapse>
       </TableCell>
       <TableCell label="Expenses" className="numeric merchant-count">{rows.length}</TableCell>
       <TableCell label="Total spent" className="numeric merchant-total">{getSpendingTotals(rows).join(" · ")}</TableCell>

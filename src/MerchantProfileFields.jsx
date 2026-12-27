@@ -1,10 +1,12 @@
 import { useId, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
+import { Disclosure } from "./Disclosure.jsx";
 import { MerchantLabels } from "./Labels.jsx";
 import { uniqueAliases } from "./merchantData.js";
 
 export default function MerchantProfileFields({ draft, onChange, taxonomy, disabled, optionalAliases = false }) {
   const [alias, setAlias] = useState("");
+  const [showAliases, setShowAliases] = useState(false);
   const aliasId = useId();
   const nextField = useRef(null);
 
@@ -56,7 +58,7 @@ export default function MerchantProfileFields({ draft, onChange, taxonomy, disab
         <textarea value={draft.defaultDescription} rows={2} onChange={(event) => set("defaultDescription", event.target.value)} disabled={disabled} />
       </label>
       {optionalAliases
-        ? <details className="merchant-optional-aliases"><summary>Aliases (optional)</summary>{aliasFields}</details>
+        ? <Disclosure label="Aliases (optional)" open={showAliases} onToggle={setShowAliases}>{aliasFields}</Disclosure>
         : aliasFields}
       <MerchantLabels taxonomy={taxonomy} selection={draft} onChange={onChange} disabled={disabled} />
       {draft.fields.map(({ name, value }, index) => (

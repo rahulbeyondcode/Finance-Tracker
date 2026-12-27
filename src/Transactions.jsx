@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Braces, Check, ChevronDown, CircleAlert, Download, List, ListFilter, LoaderCircle, ReceiptText, Trash2 } from "lucide-react";
+import { Collapse, preventRepeatClickSelection } from "./Disclosure.jsx";
 import Mascot from "./Mascot.jsx";
 import { MerchantDetails, MerchantDetailsToggle, MerchantRowActions } from "./MerchantDetails.jsx";
 import { TagPill } from "./Labels.jsx";
@@ -226,9 +227,10 @@ function TransactionRow({
   );
 
   return (
-    <tr role="row" data-date-band={band} data-expanded={expanded || undefined} className={classes || undefined}
+    <tr role="row" data-date-band={band} className={classes || undefined}
       data-review-state={reviewState === "normal" ? undefined : reviewState}
       data-review-ready={readyToAdd || undefined}
+      onMouseDown={merchant ? preventRepeatClickSelection : undefined}
       onClick={merchant ? () => setExpanded(!expanded) : undefined}>
       {merchant && onToggleExpense && (
         <td className="expense-selection" role="cell" aria-label="Selection">
@@ -253,8 +255,10 @@ function TransactionRow({
       </TableCell>
       <TableCell className={merchant ? "description merchant-cell" : "description"}>
         {merchant ? <div className="merchant-summary">{descriptionContent}</div> : descriptionContent}
-        {expanded && (
-          <MerchantDetails id={detailsId} merchant={merchant} source={row} taxonomy={taxonomy} />
+        {merchant && (
+          <Collapse open={expanded} className="merchant-expand">
+            <MerchantDetails id={detailsId} merchant={merchant} source={row} taxonomy={taxonomy} />
+          </Collapse>
         )}
       </TableCell>
       <TableCell className={`numeric amount ${row.direction}`}>

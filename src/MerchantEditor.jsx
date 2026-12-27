@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, CircleAlert, Link2, LoaderCircle, Store } from "lucide-react";
-import { merchantDraft, merchantName } from "./merchantData.js";
+import { Disclosure } from "./Disclosure.jsx";
+import { LabelPicker } from "./Labels.jsx";
+import { merchantDraft, merchantOption } from "./merchantData.js";
 import MerchantProfileFields from "./MerchantProfileFields.jsx";
 
 export default function MerchantEditor({ merchant, taxonomy, onSave, onClose, inPreview = false, merchantLink }) {
@@ -8,6 +10,7 @@ export default function MerchantEditor({ merchant, taxonomy, onSave, onClose, in
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [targetId, setTargetId] = useState("");
+  const [linking, setLinking] = useState(false);
   const dialog = useRef(null);
   const heading = useRef(null);
   const headingId = useId();
@@ -36,6 +39,10 @@ export default function MerchantEditor({ merchant, taxonomy, onSave, onClose, in
     }
   }
 
+  function linkMerchant() {
+    void save(() => merchantLink.onLink(targetId));
+  }
+
   return (
     <dialog ref={dialog} className={`merchant-dialog ledger-edit-dialog merchant-profile-dialog${inPreview ? " preview-merchant-dialog" : ""}`}
       aria-labelledby={headingId}
@@ -53,23 +60,21 @@ export default function MerchantEditor({ merchant, taxonomy, onSave, onClose, in
       }}>
         <div className="merchant-modal-body">
           {merchantLink && (
-            <details className="merchant-link-options">
-              <summary><Link2 size={16} aria-hidden="true" /> Link to an existing merchant</summary>
+            <Disclosure className="merchant-link-options" open={linking} onToggle={setLinking}
+              label={<><Link2 size={16} aria-hidden="true" /> Link to an existing merchant</>}>
               <p className="field-hint">Ledger will remember “{merchantLink.statementName}” for future imports.</p>
-              <label className="field">
-                <span className="field-label">Existing merchant</span>
-                <select value={targetId} disabled={pending} onChange={(event) => setTargetId(event.target.value)}>
-                  <option value="">Choose a merchant</option>
-                  {merchantLink.options.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {merchantName(option)}{option.nickname ? ` (${option.name})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div onKeyDown={(event) => {
+                // Enter links the chosen merchant here. It must not save the profile form around it.
+                if (event.key !== "Enter" || event.defaultPrevented || event.target.tagName !== "INPUT") return;
+                event.preventDefault();
+                if (targetId && !event.nativeEvent.isComposing) linkMerchant();
+              }}>
+                <LabelPicker kind="merchants" label="Existing merchant" labels={merchantLink.options.map(merchantOption)}
+                  selectedIds={[targetId]} onSelect={setTargetId} disabled={pending} openOnFocus />
+              </div>
               <button type="button" className="button primary" disabled={pending || !targetId}
-                onClick={() => save(() => merchantLink.onLink(targetId))}>Link merchant</button>
-            </details>
+                onClick={linkMerchant}>Link merchant</button>
+            </Disclosure>
           )}
           {inPreview && <p className="merchant-profile-note field-hint">
             Defaults update matching preview rows. The merchant is saved separately from the batch.

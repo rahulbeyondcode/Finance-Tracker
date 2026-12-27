@@ -14,6 +14,15 @@ export function merchantName(merchant) {
   return merchant.nickname || merchant.name;
 }
 
+// A choice for the searchable merchant picker, found by nickname, original name or alias.
+export function merchantOption({ id, name, nickname, aliases }) {
+  return {
+    id,
+    title: nickname ? `${nickname} (${name})` : name,
+    searchText: [nickname, name, ...aliases].join(" "),
+  };
+}
+
 export function merchantDraft(merchant) {
   return {
     nickname: merchant.nickname,

@@ -80,6 +80,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | [ExpenseBulkActions.jsx](../src/ExpenseBulkActions.jsx), [expenseExport.js](../src/expenseExport.js) | Row selection, bulk changes, and PDF and JSON export. |
 | [Transactions.jsx](../src/Transactions.jsx) | The shared transaction table, row states, table/JSON switch and transaction archive. |
 | [TransactionEditor.jsx](../src/TransactionEditor.jsx), [transactionEdit.js](../src/transactionEdit.js), [TimePicker.jsx](../src/TimePicker.jsx) | Editing a transaction or preview row, including locked statement facts and time entry. |
+| [Disclosure.jsx](../src/Disclosure.jsx) | Shared arrow and slide for every section that opens and closes. |
 | [Merchants.jsx](../src/Merchants.jsx), [MerchantDetails.jsx](../src/MerchantDetails.jsx) | Merchant directory, expanded details and row actions. |
 | [MerchantEditor.jsx](../src/MerchantEditor.jsx), [MerchantProfileFields.jsx](../src/MerchantProfileFields.jsx) | Merchant profile form, also used by the merge wizard. |
 | [MergeMerchants.jsx](../src/MergeMerchants.jsx) | Three-step merge wizard. |

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
 import { getMonthDays, getMonthRange, monthOf, orderDates, shiftMonth } from "./calendar.js";
+import { Collapse, DisclosureArrow } from "./Disclosure.jsx";
 import { formatExpenseMonth, formatTransactionDate } from "./transactionData.js";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -64,7 +65,8 @@ export default function DateRangeCalendar({ range, dates, itemName, currentMonth
   const { blanks, days } = getMonthDays(view);
   const shown = start ? orderDates(start, hovered || start) : range;
   const viewRange = getMonthRange(view);
-  const wholeMonth = !start && range.from === viewRange.from && range.through === viewRange.through;
+  // This month and All time have their own buttons, so only one preset is ever selected.
+  const monthSelected = !start && range.type === "custom" && range.from === viewRange.from && range.through === viewRange.through;
   const tabStop = days.find((day) => day >= shown.from && day <= shown.through) ?? days[0];
 
   function showMonth(month) {
@@ -104,33 +106,32 @@ export default function DateRangeCalendar({ range, dates, itemName, currentMonth
         <div className="calendar-heading">
           <button type="button" className="icon-button" aria-label="Previous month" onClick={() => showMonth(shiftMonth(view, -1))}><ChevronLeft size={20} /></button>
           <button type="button" className="calendar-title" aria-expanded={choosingMonth} onClick={() => setChoosingMonth(!choosingMonth)}>
-            {formatExpenseMonth(view)} <ChevronDown size={17} aria-hidden="true" />
+            <DisclosureArrow size={17} /> {formatExpenseMonth(view)}
           </button>
           <button type="button" className="icon-button" aria-label="Next month" onClick={() => showMonth(shiftMonth(view, 1))}><ChevronRight size={20} /></button>
         </div>
-        {choosingMonth ? (
+        <Collapse open={choosingMonth}>
           <MonthPicker view={view} activeMonths={activeMonths} currentMonth={currentMonth} onChoose={showMonth} />
-        ) : (
-          <>
-            <div className="calendar-weekdays" aria-hidden="true">{weekdays.map((name) => <span key={name}>{name}</span>)}</div>
-            <div className="calendar-days" role="group" aria-label={formatExpenseMonth(view)}
-              onKeyDown={moveFocus} onPointerLeave={() => setHovered("")}>
-              {Array.from({ length: blanks }, (_, index) => <span key={index} />)}
-              {days.map((day) => {
-                const selected = day >= shown.from && day <= shown.through;
-                const active = activeDays.has(day);
-                return (
-                  <button type="button" key={day} tabIndex={day === tabStop ? 0 : -1} aria-pressed={selected}
-                    aria-label={`${formatTransactionDate(day)}${active ? `, has ${itemName}` : ""}`}
-                    data-start={day === shown.from || undefined} data-end={day === shown.through || undefined}
-                    data-active={active || undefined}
-                    onPointerEnter={() => start && setHovered(day)} onFocus={() => start && setHovered(day)}
-                    onClick={() => chooseDay(day)}>{Number(day.slice(8))}</button>
-                );
-              })}
-            </div>
-          </>
-        )}
+        </Collapse>
+        <Collapse open={!choosingMonth}>
+          <div className="calendar-weekdays" aria-hidden="true">{weekdays.map((name) => <span key={name}>{name}</span>)}</div>
+          <div className="calendar-days" role="group" aria-label={formatExpenseMonth(view)}
+            onKeyDown={moveFocus} onPointerLeave={() => setHovered("")}>
+            {Array.from({ length: blanks }, (_, index) => <span key={index} />)}
+            {days.map((day) => {
+              const selected = day >= shown.from && day <= shown.through;
+              const active = activeDays.has(day);
+              return (
+                <button type="button" key={day} tabIndex={day === tabStop ? 0 : -1} aria-pressed={selected}
+                  aria-label={`${formatTransactionDate(day)}${active ? `, has ${itemName}` : ""}`}
+                  data-start={day === shown.from || undefined} data-end={day === shown.through || undefined}
+                  data-active={active || undefined}
+                  onPointerEnter={() => start && setHovered(day)} onFocus={() => start && setHovered(day)}
+                  onClick={() => chooseDay(day)}>{Number(day.slice(8))}</button>
+              );
+            })}
+          </div>
+        </Collapse>
       </div>
       <div className="calendar-summary">
         <div aria-live="polite">
@@ -144,9 +145,9 @@ export default function DateRangeCalendar({ range, dates, itemName, currentMonth
             : "Click two dates to choose your own range."}</p>
         </div>
         <div className="calendar-presets">
-          <button type="button" className="button primary" disabled={wholeMonth}
+          <button type="button" className="button secondary" aria-pressed={monthSelected}
             onClick={() => choosePreset(viewRange, view)}>
-            <CalendarCheck size={16} aria-hidden="true" /> {wholeMonth ? "Showing" : "Select"} all of {formatExpenseMonth(view)}
+            <CalendarCheck size={16} aria-hidden="true" /> {monthSelected ? "Showing" : "Select"} all of {formatExpenseMonth(view)}
           </button>
           <button type="button" className="button secondary" aria-pressed={!start && range.type === "current"}
             onClick={() => choosePreset(getMonthRange(currentMonth), currentMonth)}>This month</button>

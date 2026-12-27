@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert } from "lucide-react";
 import { LabelPicker } from "./Labels.jsx";
+import { merchantOption } from "./merchantData.js";
 
 export default function MerchantMatch({ alias, blocker, candidates, merchants, onSave, onClose }) {
   const dialog = useRef(null);
@@ -13,11 +14,8 @@ export default function MerchantMatch({ alias, blocker, candidates, merchants, o
   const options = merchants
     .filter(({ id }) => !collision || suggested.has(id))
     .sort((a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)))
-    .map(({ id, name, nickname, aliases }) => ({
-      id,
-      title: `${nickname ? `${nickname} (${name})` : name}${suggested.has(id) ? " — suggested" : ""}`,
-      searchText: [nickname, name, ...aliases].join(" "),
-    }));
+    .map(merchantOption)
+    .map((option) => (suggested.has(option.id) ? { ...option, title: `${option.title} — suggested` } : option));
   if (!collision) options.push({ id: "new", title: "Create a new merchant" });
 
   useEffect(() => {

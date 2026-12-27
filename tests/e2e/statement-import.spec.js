@@ -887,7 +887,8 @@ test("links a new statement name to a saved merchant without moving historical t
   await button(transaction, "Edit merchant").click();
   const merchant = page.getByRole("dialog", { name: "Edit merchant" });
   await merchant.getByText("Link to an existing merchant", { exact: true }).click();
-  await merchant.getByLabel("Existing merchant").selectOption(savedMerchant.id);
+  await merchant.getByRole("combobox", { name: "Existing merchant" }).fill(savedMerchant.name.slice(0, 5));
+  await merchant.getByRole("option", { name: savedMerchant.name }).click();
   await button(merchant, "Link merchant").click();
   await expect(merchant).toHaveCount(0);
   await expect(transaction.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Only this purchase");
@@ -1175,7 +1176,8 @@ test("groups sidebar links and opens all workspace pages at mobile width", async
     ["Parsers", "No saved parsers yet", "Parser Library"],
     ["Backups", "Download a full backup"],
   ]) {
-    const link = pageLink(page, name);
+    // Small screens show Backups in the header instead of the navigation bar.
+    const link = name === "Backups" ? page.getByRole("link", { name, exact: true }) : pageLink(page, name);
     await link.click();
     await expect(link).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
@@ -1673,12 +1675,15 @@ test("filters by calendar dates, parser and merchant and recalculates spending",
 
   await button(dates, "Select all of September 2026").click();
   await expect(page).not.toHaveURL(/from=/);
-  await expect(button(dates, "Showing all of September 2026")).toBeDisabled();
+  await expect(button(dates, "This month")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(dates, "Select all of September 2026")).toHaveAttribute("aria-pressed", "false");
   await expect(transactionRows(table)).toHaveCount(4);
   await day(/^12 Sept? 2026/).click();
   await button(dates, "Next month").click();
   await button(dates, "Select all of October 2026").click();
   await expect(page).toHaveURL(/from=2026-10-01&through=2026-10-31/);
+  await expect(button(dates, "Showing all of October 2026")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(dates, "This month")).toHaveAttribute("aria-pressed", "false");
 
   await button(dates, "October 2026").click();
   await button(dates, "Previous year").click();

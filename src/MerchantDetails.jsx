@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
-import { ArrowUpRight, ChevronDown, ClipboardList, Pencil, Trash2 } from "lucide-react";
+import { ArrowUpRight, ClipboardList, Pencil, Trash2 } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
+import { DisclosureArrow } from "./Disclosure.jsx";
 import { TagPill } from "./Labels.jsx";
 import MerchantEditor from "./MerchantEditor.jsx";
 import TransactionEditor from "./TransactionEditor.jsx";
@@ -14,7 +15,7 @@ export function MerchantDetailsToggle({ name, label = name, expanded, detailsId,
       aria-controls={expanded ? detailsId : undefined}
       aria-describedby={hasExtraDetails ? indicatorId : undefined}
       aria-label={`${expanded ? "Hide" : "Show"} details for ${description}`}>
-      <ChevronDown size={17} /> <span>{label}</span>
+      <DisclosureArrow size={17} /> <span>{label}</span>
       {hasExtraDetails && (
         <span id={indicatorId} className="merchant-details-indicator" title="Additional merchant details">
           <ClipboardList size={13} aria-hidden="true" />

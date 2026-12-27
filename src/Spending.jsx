@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ReceiptText, Search } from "lucide-react";
 import { getCurrentMonth, readDateRange, writeDateRange } from "./calendar.js";
 import DateRangeCalendar from "./DateRangeCalendar.jsx";
+import { Collapse, Disclosure, DisclosureArrow } from "./Disclosure.jsx";
 import { LabelPicker } from "./Labels.jsx";
 import Mascot from "./Mascot.jsx";
 import SelectableExpenses from "./ExpenseBulkActions.jsx";
@@ -18,6 +19,14 @@ const expenseSorts = {
   highest: { label: "Highest amount", compare: (a, b) => compareExpenseAmounts(b, a) || newestFirst(a, b) },
   lowest: { label: "Lowest amount", compare: (a, b) => compareExpenseAmounts(a, b) || newestFirst(a, b) },
 };
+
+// Matches the phone layout in styles.css.
+const phoneLayout = matchMedia("(max-width: 700px)");
+
+function subscribeToPhoneLayout(onChange) {
+  phoneLayout.addEventListener("change", onChange);
+  return () => phoneLayout.removeEventListener("change", onChange);
+}
 
 function ExpenseSelect({ label, wideOnSmallPhones = false, value, onChange, children }) {
   return (
@@ -67,6 +76,8 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
   const filters = [query, merchant, parser, selectionParam, ...advancedFilters];
   // Phones fold the filters behind a button so the list starts sooner.
   const [showFilters, setShowFilters] = useState(false);
+  const onPhone = useSyncExternalStore(subscribeToPhoneLayout, () => phoneLayout.matches);
+  const filtersOpen = !onPhone || showFilters;
   const activeFilters = [merchant, parser, sort !== "newest", ...advancedFilters].filter(Boolean).length;
   const [showMore, setShowMore] = useState(() => advancedFilters.some(Boolean));
   const filterKey = [...filters, from, through];
@@ -130,7 +141,7 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
           )}
         </div>
         {(rows.length > 0 || canReset) && (
-          <div className="expense-filters" data-open={showFilters || undefined} role="group" aria-label={credit ? "Credit filters" : "Expense filters"}>
+          <div className="expense-filters" role="group" aria-label={credit ? "Credit filters" : "Expense filters"}>
             <label className="field expense-search">
               <span className="field-label">Search {plural}</span>
               <span className="search-wrap">
@@ -140,57 +151,61 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
             </label>
             <button type="button" className="button secondary filter-toggle" aria-expanded={showFilters}
               onClick={() => setShowFilters(!showFilters)}>
-              <SlidersHorizontal size={16} aria-hidden="true" /> Filters
+              <DisclosureArrow /> Filters
               {activeFilters > 0 && <span className="count-badge">{activeFilters}<span className="sr-only"> active</span></span>}
             </button>
-            <ExpenseSelect label="Parser" value={parser} onChange={(value) => changeFilter("parser", value)}>
-              <option value="">All parsers</option>
-              {parser && !parsers.has(parser) && <option value={parser}>Unavailable parser</option>}
-              {[...parsers].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </ExpenseSelect>
-            <ExpenseSelect label="Merchant" value={merchant} onChange={(value) => changeFilter("merchant", value)}>
-              <option value="">All merchants</option>
-              {merchant && !merchantName && <option value={merchant}>{merchant}</option>}
-              {groups.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
-            </ExpenseSelect>
-            <ExpenseSelect label="Sort by" wideOnSmallPhones value={sort} onChange={(value) => changeFilter("sort", value === "newest" ? "" : value)}>
-              {Object.entries(expenseSorts).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-            </ExpenseSelect>
-            <button type="button" className="button secondary" onClick={resetFilters} disabled={!canReset}>Reset</button>
+            <Collapse open={filtersOpen} className="expense-filter-panel">
+              <div className="expense-filter-fields">
+                <ExpenseSelect label="Parser" value={parser} onChange={(value) => changeFilter("parser", value)}>
+                  <option value="">All parsers</option>
+                  {parser && !parsers.has(parser) && <option value={parser}>Unavailable parser</option>}
+                  {[...parsers].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </ExpenseSelect>
+                <ExpenseSelect label="Merchant" value={merchant} onChange={(value) => changeFilter("merchant", value)}>
+                  <option value="">All merchants</option>
+                  {merchant && !merchantName && <option value={merchant}>{merchant}</option>}
+                  {groups.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+                </ExpenseSelect>
+                <ExpenseSelect label="Sort by" wideOnSmallPhones value={sort} onChange={(value) => changeFilter("sort", value === "newest" ? "" : value)}>
+                  {Object.entries(expenseSorts).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+                </ExpenseSelect>
+                <button type="button" className="button secondary" onClick={resetFilters} disabled={!canReset}>Reset</button>
+              </div>
+            </Collapse>
           </div>
         )}
         {(rows.length > 0 || filtering) && (
-          <details className="transaction-filters" open={showMore}
-            onToggle={(event) => setShowMore(event.currentTarget.open)}>
-            <summary>More filters</summary>
-            <div className="transaction-filter-fields">
-              <ExpenseSelect label="Account tag" value={account} onChange={(value) => changeFilter("account", value)}>
-                <option value="">All accounts</option>
-                {account && !accounts.includes(account) && <option value={account}>{account}</option>}
-                {accounts.map((name) => <option key={name} value={name}>{name}</option>)}
-              </ExpenseSelect>
-              <LabelPicker kind="tags" label="Classification tags" labels={tagOptions} selectedIds={tagIds} openOnFocus
-                onSelect={(id) => changeTags([...tagIds, id])}
-                onRemove={(id) => changeTags(tagIds.filter((tagId) => tagId !== id))} />
-              <ExpenseSelect label="Enrichment status" value={enrichment} onChange={(value) => changeFilter("enrichment", value)}>
-                <option value="">Any status</option>
-                <option value="enriched">Enriched</option>
-                <option value="unenriched">Not enriched</option>
-              </ExpenseSelect>
-              <ExpenseSelect label="Merchant familiarity" value={familiarity} onChange={(value) => changeFilter("familiarity", value)}>
-                <option value="">Any merchant</option>
-                <option value="known">Known (has a nickname)</option>
-                <option value="unknown">Unknown (no nickname)</option>
-              </ExpenseSelect>
-              <ExpenseSelect label="Missing field" value={missing} onChange={(value) => changeFilter("missing", value)}>
-                <option value="">All transactions</option>
-                <option value="any">Any missing field</option>
-                <option value="title">Missing title</option>
-                <option value="description">Missing description</option>
-                <option value="categoryId">Missing category</option>
-              </ExpenseSelect>
-            </div>
-          </details>
+          <Collapse open={filtersOpen}>
+            <Disclosure className="transaction-filters" label="More filters" open={showMore} onToggle={setShowMore}>
+              <div className="transaction-filter-fields">
+                <ExpenseSelect label="Account tag" value={account} onChange={(value) => changeFilter("account", value)}>
+                  <option value="">All accounts</option>
+                  {account && !accounts.includes(account) && <option value={account}>{account}</option>}
+                  {accounts.map((name) => <option key={name} value={name}>{name}</option>)}
+                </ExpenseSelect>
+                <LabelPicker kind="tags" label="Classification tags" labels={tagOptions} selectedIds={tagIds} openOnFocus
+                  onSelect={(id) => changeTags([...tagIds, id])}
+                  onRemove={(id) => changeTags(tagIds.filter((tagId) => tagId !== id))} />
+                <ExpenseSelect label="Enrichment status" value={enrichment} onChange={(value) => changeFilter("enrichment", value)}>
+                  <option value="">Any status</option>
+                  <option value="enriched">Enriched</option>
+                  <option value="unenriched">Not enriched</option>
+                </ExpenseSelect>
+                <ExpenseSelect label="Merchant familiarity" value={familiarity} onChange={(value) => changeFilter("familiarity", value)}>
+                  <option value="">Any merchant</option>
+                  <option value="known">Known (has a nickname)</option>
+                  <option value="unknown">Unknown (no nickname)</option>
+                </ExpenseSelect>
+                <ExpenseSelect label="Missing field" value={missing} onChange={(value) => changeFilter("missing", value)}>
+                  <option value="">All transactions</option>
+                  <option value="any">Any missing field</option>
+                  <option value="title">Missing title</option>
+                  <option value="description">Missing description</option>
+                  <option value="categoryId">Missing category</option>
+                </ExpenseSelect>
+              </div>
+            </Disclosure>
+          </Collapse>
         )}
         {(merchant || importedIds) && (
           <div className="filter-note">

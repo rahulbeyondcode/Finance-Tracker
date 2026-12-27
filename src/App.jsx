@@ -178,6 +178,9 @@ export default function App() {
             <span>Ledger <small>FINANCE WORKSPACE</small></span>
           </a>
           <span className="local-badge sidebar-badge"><span /> On this device</span>
+          {/* Small screens keep the navigation bar for everyday pages. */}
+          <a href="#export-workspace" className="icon-button header-backups" aria-label="Backups" title="Backups"
+            aria-current={pageId === "export-workspace" ? "page" : undefined}><HardDrive size={20} aria-hidden="true" /></a>
         </div>
         <nav aria-label="Workspace">
           <SidebarLink id="import" currentPage={pageId} className="nav-primary" />
@@ -187,7 +190,7 @@ export default function App() {
               {links.map((link) => <SidebarLink key={link} id={link} currentPage={pageId} />)}
             </div>
           ))}
-          <SidebarLink id="export-workspace" currentPage={pageId} />
+          <SidebarLink id="export-workspace" currentPage={pageId} className="nav-backups" />
         </nav>
         <div className="sidebar-note">
           <LockKeyhole size={17} />

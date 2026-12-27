@@ -1,9 +1,18 @@
 import { useId, useState } from "react";
-import { Braces, FileJson, HardDrive, ReceiptText, Trash2 } from "lucide-react";
+import { FileJson, HardDrive, ReceiptText, Trash2 } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
+import { Collapse, DisclosureArrow, preventRepeatClickSelection } from "./Disclosure.jsx";
 import { TableCell } from "./Transactions.jsx";
 import { countLabel, formatMinorUnitMoney, formatTransactionDate, formatTransactionTime } from "./transactionData.js";
 import { deleteHelpers, deleteStatement } from "./workspace.js";
+
+function OriginalJson({ data, merchantAlias }) {
+  return (
+    <pre className="local-data-json" tabIndex={0} aria-label={`Original JSON for ${merchantAlias}`}>
+      <code>{JSON.stringify(data, null, 2)}</code>
+    </pre>
+  );
+}
 
 function SavedHelperRow({ helper, selected, used, onToggle }) {
   const { id, date, time, merchantAlias, spentFrom, amount, currency, direction, source, originalParsedData } = helper;
@@ -14,8 +23,8 @@ function SavedHelperRow({ helper, selected, used, onToggle }) {
   const value = formatMinorUnitMoney(amount, currency);
 
   return (
-    <tr role="row" className="local-data-helper-row" data-expanded={expanded || undefined}
-      onClick={() => setExpanded((previous) => !previous)}>
+    <tr role="row" className="local-data-helper-row"
+      onMouseDown={preventRepeatClickSelection} onClick={() => setExpanded((previous) => !previous)}>
       <TableCell className="local-data-selection">
         <input type="checkbox" aria-label={`Select helper for ${merchantAlias} on ${displayedDate} at ${displayedTime} from ${source.file}`}
           checked={selected} onClick={(event) => event.stopPropagation()} onChange={(event) => onToggle(id, event.target.checked)} />
@@ -30,16 +39,13 @@ function SavedHelperRow({ helper, selected, used, onToggle }) {
       <TableCell className="local-data-json-action">
         <button type="button" className="local-data-json-toggle" aria-expanded={expanded}
           aria-controls={expanded ? jsonId : undefined}>
-          <Braces size={14} aria-hidden="true" /> {expanded ? "Hide JSON" : "View JSON"}
+          <DisclosureArrow /> {expanded ? "Hide JSON" : "View JSON"}
         </button>
       </TableCell>
-      {expanded && (
-        <td id={jsonId} colSpan={7} role="cell" className="local-data-json-cell" onClick={(event) => event.stopPropagation()}>
-          <pre className="local-data-json" tabIndex={0} aria-label={`Original JSON for ${merchantAlias}`}>
-            <code>{JSON.stringify(originalParsedData, null, 2)}</code>
-          </pre>
-        </td>
-      )}
+      <Collapse as="td" open={expanded} id={jsonId} colSpan={7} role="cell" className="local-data-json-cell"
+        onClick={(event) => event.stopPropagation()}>
+        <OriginalJson data={originalParsedData} merchantAlias={merchantAlias} />
+      </Collapse>
     </tr>
   );
 }

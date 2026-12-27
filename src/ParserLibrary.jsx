@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Braces, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Layers3, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
 import { CLAUDE_PARSER_PROMPT } from "./claudeParserPrompt.js";
 import { cleanParserCode, CUSTOM_PARSER_ENTRY, runCustomParser } from "./customParser.js";
+import { Disclosure } from "./Disclosure.jsx";
 import Mascot from "./Mascot.jsx";
 import { MerchantLabels, TagPill } from "./Labels.jsx";
 import { countLabel } from "./transactionData.js";
@@ -10,7 +12,7 @@ import { deleteParser, normalizeParserName, saveCustomParser } from "./workspace
 
 function useCopyText(text, successMessage) {
   const [message, setMessage] = useState("");
-  const details = useRef(null);
+  const [open, setOpen] = useState(false);
   const input = useRef(null);
 
   async function copy() {
@@ -18,15 +20,15 @@ function useCopyText(text, successMessage) {
       await navigator.clipboard.writeText(text);
       setMessage(successMessage);
     } catch {
-      if (!details.current || !input.current) return;
-      details.current.open = true;
-      input.current.focus();
-      input.current.select();
+      // The text field exists only while its section is open.
+      flushSync(() => setOpen(true));
+      input.current?.focus();
+      input.current?.select();
       setMessage("Clipboard unavailable. Copy the selected text manually.");
     }
   }
 
-  return { copy, details, input, message };
+  return { copy, open, setOpen, input, message };
 }
 
 function ParserEditor({ parser, taxonomy, onSave, onCancel }) {
@@ -79,12 +81,11 @@ function ParserEditor({ parser, taxonomy, onSave, onCancel }) {
                 Open Claude <ExternalLink size={16} />
               </a>
             </div>
-            <details className="parser-prompt-details" ref={prompt.details}>
-              <summary>View Claude prompt</summary>
+            <Disclosure className="parser-prompt-details" label="View Claude prompt" open={prompt.open} onToggle={prompt.setOpen}>
               <div className="field">
                 <textarea ref={prompt.input} aria-label="Claude prompt" readOnly rows={8} value={CLAUDE_PARSER_PROMPT} />
               </div>
-            </details>
+            </Disclosure>
             {prompt.message && <p className="field-hint" role="status">{prompt.message}</p>}
           </div>
         )}
@@ -142,29 +143,30 @@ function ParserCard({ parser, tags, count, editing, onEdit, onDelete }) {
           </a>
         </div>
       </div>
-      <div className="row-actions parser-card-actions">
-        <button type="button" className="icon-button row-action" aria-label="Edit parser" title="Edit parser"
-          disabled={editing} onClick={onEdit}>
-          <Pencil size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="icon-button row-action" aria-label="Copy code" title="Copy code" onClick={source.copy}>
-          <Copy size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="icon-button row-action row-delete" aria-label="Delete parser" title="Delete parser"
-          disabled={editing} onClick={onDelete}>
-          <Trash2 size={16} aria-hidden="true" />
-        </button>
-      </div>
       <div className="tag-pills parser-tags" aria-label="Parser tags" role="group">
         {tags.map((tag) => <TagPill key={tag.id} tag={tag} />)}
       </div>
       {source.message && <p className="field-hint parser-copy-status" role="status">{source.message}</p>}
-      <details className="parser-code" ref={source.details}>
-        <summary>View parser code</summary>
-        <div className="field">
-          <textarea ref={source.input} aria-label={`Parser source for ${parser.name}`} readOnly rows={8} value={parser.code} />
+      <div className="parser-card-footer">
+        <Disclosure className="parser-code" label="View parser code" open={source.open} onToggle={source.setOpen}>
+          <div className="field">
+            <textarea ref={source.input} aria-label={`Parser source for ${parser.name}`} readOnly rows={8} value={parser.code} />
+          </div>
+        </Disclosure>
+        <div className="row-actions parser-card-actions">
+          <button type="button" className="icon-button row-action" aria-label="Edit parser" title="Edit parser"
+            disabled={editing} onClick={onEdit}>
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button row-action" aria-label="Copy code" title="Copy code" onClick={source.copy}>
+            <Copy size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button row-action row-delete" aria-label="Delete parser" title="Delete parser"
+            disabled={editing} onClick={onDelete}>
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
         </div>
-      </details>
+      </div>
     </article>
   );
 }

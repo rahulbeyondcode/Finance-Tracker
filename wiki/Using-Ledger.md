@@ -23,7 +23,7 @@ These pages open from within the others:
 | Merge Merchants | `#merge-merchants` | **Merge Merchants** on the Merchants page, once there are two |
 | Restore a backup | `#import-workspace` | The **Restore a backup** tab on Backups |
 
-On phones the main pages are in a bar at the bottom, tables become stacked rows, and the Expenses and Credits filters open from a **Filters** button beside the search box. The number on it shows how many filters are active.
+On phones the main pages are in a bar at the bottom, **Backups** is an icon at the top, tables become stacked rows, and the Expenses and Credits filters open from a **Filters** button beside the search box. The number on it shows how many filters are active.
 
 ## First use
 
@@ -72,7 +72,7 @@ Time, title and category are all expected. A missing time can be given a default
 - **Exclude row** leaves a row out without resolving its matches. Excluded rows move to the bottom, and **Include row** brings them back. Excluding a row does not affect a transaction that is already saved. Once the import is saved, excluded rows stay out when you import the same PDF again.
 - **Click the merchant name** to see its earlier expenses. **Use this** opens the editor with that expense's title, description and category, and adds its tags to the row's own. If the accounts differ, the earlier account's tag is left out. The current date, time and amount are kept.
 - **Edit → Edit merchant** updates the merchant profile. It saves immediately, separately from the import, and stays saved if you reject the import.
-- **Edit → Edit merchant → Link to an existing merchant** remembers an unfamiliar statement name as an alias of a merchant you already have. It is offered only on new rows whose name does not already belong to a saved merchant.
+- **Edit → Edit merchant → Link to an existing merchant** remembers an unfamiliar statement name as an alias of a merchant you already have. Search for it by nickname, name or alias. It is offered only on new rows whose name does not already belong to a saved merchant.
 
 Saving an edit accepts the time shown, even the default 12:00 AM, and marks the transaction enriched. An edit does not resolve a conflict. Editing a duplicate, restored or existing row changes the saved transaction once you save the import.
 

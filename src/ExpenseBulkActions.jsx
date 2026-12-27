@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Braces, ChevronDown, CircleAlert, FileDown, LoaderCircle, Tags, Trash2 } from "lucide-react";
+import { Braces, CircleAlert, FileDown, LoaderCircle, Tags, Trash2 } from "lucide-react";
 import ConfirmDelete from "./ConfirmDelete.jsx";
+import { Collapse, DisclosureArrow } from "./Disclosure.jsx";
 import { downloadExpensePdf, getExpenseExportRows } from "./expenseExport.js";
 import { MerchantLabels } from "./Labels.jsx";
 import { countLabel } from "./transactionData.js";
@@ -86,6 +87,8 @@ export default function SelectableExpenses({ rows, itemName, merchantsByKey, tax
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [manualJson, setManualJson] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const advancedId = useId();
   const selection = rows.filter(({ id }) => selected.has(id));
   const allSelected = rows.length > 0 && selection.length === rows.length;
 
@@ -159,25 +162,30 @@ export default function SelectableExpenses({ rows, itemName, merchantsByKey, tax
           {selection.length > 0 && (
             <>
               <span className="expense-selection-count" aria-live="polite">{selection.length} selected</span>
-              <div className="expense-bulk-buttons">
-                <button type="button" className="button danger-outline" onClick={() => openAction("delete")}>
-                  <Trash2 size={15} /> Delete
-                </button>
-                <button type="button" className="button secondary" onClick={() => openAction("categories")}>Change category</button>
-                <button type="button" className="button secondary" onClick={() => openAction("tags")}><Tags size={15} /> Assign tags</button>
-                <button type="button" className="button secondary" disabled={!enableMark.length}
-                  onClick={() => openAction("markEnriched", enableMark)}>Mark as enriched</button>
-                <button type="button" className="button secondary" disabled={!enableReset.length}
-                  onClick={() => openAction("resetEnrichment", enableReset)}>Reset enrichment</button>
-                <details className="expense-bulk-advanced">
-                  <summary className="button secondary">Advanced <ChevronDown size={15} /></summary>
+              <div className="expense-bulk-actions">
+                <div className="expense-bulk-buttons">
+                  <button type="button" className="button danger-outline" onClick={() => openAction("delete")}>
+                    <Trash2 size={15} /> Delete
+                  </button>
+                  <button type="button" className="button secondary" onClick={() => openAction("categories")}>Change category</button>
+                  <button type="button" className="button secondary" onClick={() => openAction("tags")}><Tags size={15} /> Assign tags</button>
+                  <button type="button" className="button secondary" disabled={!enableMark.length}
+                    onClick={() => openAction("markEnriched", enableMark)}>Mark as enriched</button>
+                  <button type="button" className="button secondary" disabled={!enableReset.length}
+                    onClick={() => openAction("resetEnrichment", enableReset)}>Reset enrichment</button>
+                  <button type="button" className="button secondary" aria-expanded={showAdvanced}
+                    aria-controls={showAdvanced ? advancedId : undefined} onClick={() => setShowAdvanced(!showAdvanced)}>
+                    <DisclosureArrow size={15} /> Advanced
+                  </button>
+                </div>
+                <Collapse id={advancedId} open={showAdvanced}>
                   <div className="expense-bulk-buttons">
                     <button type="button" className="button secondary" onClick={exportPdf} disabled={exporting}>
                       {exporting ? <LoaderCircle size={15} className="spin" /> : <FileDown size={15} />} Export as PDF
                     </button>
                     <button type="button" className="button secondary" onClick={copyJson}><Braces size={15} /> Copy JSON format</button>
                   </div>
-                </details>
+                </Collapse>
               </div>
             </>
           )}

@@ -14,7 +14,8 @@
 | Source rows kept apart from transactions | Overlaps and edits never destroy the original evidence, and a deleted transaction can be restored. |
 | Nunito, bundled with the app | A rounded, friendly typeface that loads without contacting a font service. |
 | Hash navigation | Pages, filters and summary links work without a router or server rewrites. |
-| One JSON document in browser storage | No backend. Every page derives its view from the same records. |
+| One JSON document in browser storage | Every page derives its view from the same records, and the app works without a connection. |
+| Netlify Identity, one function and Blobs for sync | The whole document is copied as one file, so no database or data model is needed on the server. |
 | jsPDF, loaded on demand | Exports selected transactions as a PDF. The browser draws the text on a canvas first, so any script it can display also appears in the export. |
 
 Dependency ranges are in [package.json](../package.json), and [package-lock.json](../package-lock.json) defines the reproducible install.
@@ -98,6 +99,14 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | [LocalData.jsx](../src/LocalData.jsx) | Saved helper records and statement files. |
 | [WorkspaceBackup.jsx](../src/WorkspaceBackup.jsx), [workspaceBackup.js](../src/workspaceBackup.js) | The Backups tabs, backup download, validation, preview and restore. |
 
+### Cloud sync
+
+| File | Responsibility |
+| --- | --- |
+| [CloudSync.jsx](../src/CloudSync.jsx) | Sync timing, the banner, the status badge and the sign-in page. |
+| [cloudSync.js](../src/cloudSync.js) | Session, transfer, and comparing this device with the cloud. |
+| [workspace.mjs](../netlify/functions/workspace.mjs) | `GET` and `PUT` on `/api/workspace`. Confirms the signed-in user with Identity, then reads or writes that user's file. |
+
 ### Build and tests
 
 | File | Responsibility |
@@ -119,6 +128,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | `#export-workspace` | Backups: **Save a backup** tab | None |
 | `#import-workspace` | Backups: **Restore a backup** tab | None |
 | `#transactions` | Transaction archive | `parser`, `statement` |
+| `#sync` | Cloud sync. Invite and password reset emails also lead here. | None |
 | `#local-data` | Local data | `section=helpers` adds a link back to the import page |
 
 - Filter changes replace the current URL, so they survive a reload without filling the browser history.
@@ -130,7 +140,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 
 - `App` holds one copy of the workspace. Each change goes through `workspace.js`, which reads the latest saved data, applies the change, writes it back and returns the new workspace.
 - A `storage` event reloads the workspace when another tab changes it. Most changes made from out-of-date data are refused; see [Data and storage](Data-and-Storage.md#changes-from-more-than-one-tab).
-- `StatementImport` stays mounted while you visit other pages, so a chosen file or running preview is kept. Restoring a backup resets it. Other pages reset their unsaved form state when you leave.
+- `StatementImport` stays mounted while you visit other pages, so a chosen file or running preview is kept. Restoring a backup or loading a newer cloud copy resets it. Other pages reset their unsaved form state when you leave.
 - If the saved data cannot be read, the app shows an error and leaves the stored data untouched.
 
 ## Layout and accessibility
@@ -148,7 +158,7 @@ Ledger looks cute first: a lavender base, baby pink accents, rounded shapes and 
 
 - **Tokens:** shared colours, corner sizes and shadows are variables at the top of [styles.css](../src/styles.css). Use them before adding a new colour.
 - **Lavender is for actions:** primary buttons, links, selected items and focus outlines.
-- **Pink is decoration:** helper and merchant panels, icons and the "On this device" badge. The enrichment button is the one pink action.
+- **Pink is decoration:** helper and merchant panels, icons and the sync status badge. The enrichment button is the one pink action.
 - **Pink never means a problem.** Errors use a warmer red. Review rows keep their own colours: green for ready, yellow for needs attention, red for a conflict, and rose with a dark edge for excluded. Every state also has text.
 - **The puppy’s look is final.** The owner approved its face, fur, light slim ears, closed mouth and lavender collar with a pink heart. New poses must be the same puppy; only the happy pose shows its tongue.
 - **Mascot:** it is decorative and hidden from screen readers, so the text beside it must carry the meaning. It moves gently, and only when the system allows motion. The brand mark always stays still.

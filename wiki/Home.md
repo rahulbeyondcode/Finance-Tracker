@@ -1,6 +1,6 @@
 # Ledger wiki
 
-Ledger is a personal finance app that runs entirely in the browser. It turns bank and card statement PDFs into reviewed, labelled transactions, without sending the PDFs or the data anywhere. It is built for one user in Kerala, India, so amounts are in rupees with Indian digit grouping and dates follow Indian formats.
+Ledger is a personal finance app that runs in the browser. It turns bank and card statement PDFs into reviewed, labelled transactions, without sending the PDFs anywhere. Signing in is optional and syncs the saved data between devices. It is built for one user in Kerala, India, so amounts are in rupees with Indian digit grouping and dates follow Indian formats.
 
 ## Reference pages
 
@@ -40,12 +40,13 @@ The handoff records what was agreed; the wiki describes what the code does. Late
 | Parser Library | Add, edit, tag, copy and delete parser functions, with a ready-made Claude prompt for writing one. |
 | Local data | Inspect and delete individual helper records and statements. |
 | Backups | Download the whole workspace as one file and restore it in any browser. |
+| Cloud sync | Sign in to keep one copy of the workspace in the cloud and continue on another device. |
 
 ## Principles
 
 - **Statements are the source of truth.** Every transaction traces back to a statement row. Helper data and edits add detail without rewriting the original row.
 - **Nothing is saved silently.** Imports stay in review until you save, and conflicts need an explicit choice.
-- **Everything stays on this device.** There is no backend, sign-in or sync. Only the Claude prompt workflow involves another service, and you start that yourself.
+- **Data stays on this device unless you sign in.** [Cloud sync](Data-and-Storage.md#cloud-sync) then stores the workspace in the owner's Netlify project. PDFs are never uploaded. The Claude prompt workflow also involves another service, and you start that yourself.
 - **Money is exact.** Amounts are stored as decimal text and totalled as whole paise.
 
 ## Current limits
@@ -54,7 +55,8 @@ The handoff records what was agreed; the wiki describes what the code does. Late
 - Transfers between your own accounts are left out only in Analytics. They still count in the Expenses and Credits totals. Refunds appear in Credits and are not subtracted from spending.
 - Printed balances are kept as evidence for matching. Ledger does not check that a statement adds up.
 - INR is the default everywhere. Other currency codes are accepted and totalled separately, but amounts always use two decimal places.
-- Data lives in one browser profile at one address. Use [Backups](Using-Ledger.md#backups) to move or protect it.
+- Without cloud sync, data lives in one browser profile at one address. Use [Backups](Using-Ledger.md#backups) to move or protect it.
+- Cloud sync keeps only the latest copy and does not merge changes from two devices.
 - Sharing household expenses is outside this app.
 
 ## Background

@@ -22,6 +22,7 @@ These pages open from within the others:
 | Transaction archive | `#transactions` | **Manage saved statements** on Statement imports, or a parser's transaction count |
 | Local data | `#local-data` | **Manage local data** at the bottom of every page |
 | Merge Merchants | `#merge-merchants` | **Merge Merchants** on the Merchants page, once there are two |
+| Cloud sync | `#sync` | The status badge at the top of every page: **On this device**, **Synced** or **Not synced** |
 | Restore a backup | `#import-workspace` | The **Restore a backup** tab on Backups |
 
 On phones the main pages are in a bar at the bottom, **Backups** is an icon at the top, tables become stacked rows, and the Expenses and Credits filters open from a **Filters** button beside the search box. The number on it shows how many filters are active.
@@ -231,6 +232,17 @@ The archive shows the rows from every saved statement, including overlapping cop
 - **Saved statement files:** view one statement's rows, or delete it. Transactions that also appear in another saved statement are kept.
 
 [What deleting does](Data-and-Storage.md#what-deleting-does) lists the effect of every delete action.
+
+## Cloud sync
+
+Open the status badge at the top and sign in to continue on another device. Accounts are by invitation only.
+
+- Ledger loads the latest cloud copy when it opens. Reload the page to get changes made on another device.
+- Changes upload every 5 minutes and when you leave the tab. A banner shows while something is unsynced, with **Sync now**.
+- If this device and the cloud both changed, choose **Keep this device** or **Use cloud copy**. The one you do not choose is replaced.
+- Signing out keeps the data on the device.
+
+[Data and storage](Data-and-Storage.md#cloud-sync) explains what is stored.
 
 ## Backups
 

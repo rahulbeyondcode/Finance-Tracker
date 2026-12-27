@@ -1,6 +1,6 @@
 # Ledger
 
-Ledger is a personal finance app that runs in the browser. It imports bank and card statement PDFs, reconciles overlapping statements, and organises expenses, credits and merchants. All data stays in the browser, with a downloadable backup.
+Ledger is a personal finance app that runs in the browser. It imports bank and card statement PDFs, reconciles overlapping statements, and organises expenses, credits and merchants. Data stays in the browser, with a downloadable backup and optional sync between devices after signing in.
 
 ```bash
 npm ci

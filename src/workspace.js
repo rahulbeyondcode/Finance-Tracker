@@ -13,22 +13,24 @@ export function readWorkspaceSnapshot() {
   return localStorage.getItem(STORAGE_KEY);
 }
 
+function parseWorkspace(saved) {
+  const workspace = JSON.parse(saved);
+  if (!Object.keys(EMPTY_WORKSPACE).every((key) => Array.isArray(workspace?.[key]))) {
+    throw new Error("Invalid workspace data");
+  }
+  if (workspace.pendingImport && (
+    typeof workspace.pendingImport.revision !== "string" ||
+    !Array.isArray(workspace.pendingImport.statements)
+  )) {
+    throw new Error("Invalid pending import data");
+  }
+  return workspace.parserTagVersion === 1 ? workspace : migrateParserTags(workspace);
+}
+
 export function loadWorkspace() {
   try {
     const saved = readWorkspaceSnapshot();
-    if (saved === null) return { ...EMPTY_WORKSPACE, parserTagVersion: 1 };
-
-    const workspace = JSON.parse(saved);
-    if (!Object.keys(EMPTY_WORKSPACE).every((key) => Array.isArray(workspace?.[key]))) {
-      throw new Error("Invalid workspace data");
-    }
-    if (workspace.pendingImport && (
-      typeof workspace.pendingImport.revision !== "string" ||
-      !Array.isArray(workspace.pendingImport.statements)
-    )) {
-      throw new Error("Invalid pending import data");
-    }
-    return workspace.parserTagVersion === 1 ? workspace : migrateParserTags(workspace);
+    return saved === null ? { ...EMPTY_WORKSPACE, parserTagVersion: 1 } : parseWorkspace(saved);
   } catch {
     throw new Error("Saved workspace data could not be read from this browser.");
   }
@@ -69,6 +71,27 @@ export function replaceWorkspace(workspace, previousSnapshot) {
       throw new Error("This workspace changed after you chose the backup. Cancel and choose the backup again.");
     }
     writeWorkspace(workspace, "The backup could not be restored. Browser storage may be disabled or full.");
+    return workspace;
+  });
+}
+
+// Stores the cloud copy exactly as it was saved, so both copies can be compared later.
+export function replaceWorkspaceSnapshot(text, previousSnapshot) {
+  return withWorkspaceLock(() => {
+    let workspace;
+    try {
+      workspace = parseWorkspace(text);
+    } catch {
+      throw new Error("The cloud copy could not be read. Nothing on this device was changed.");
+    }
+    if (readWorkspaceSnapshot() !== previousSnapshot) {
+      throw new Error("Ledger changed while the cloud copy was loading. Try again.");
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, text);
+    } catch {
+      throw new Error("The cloud copy could not be saved. Browser storage may be disabled or full.");
+    }
     return workspace;
   });
 }

@@ -4,6 +4,7 @@ import {
   ReceiptText, Store, Tags,
 } from "lucide-react";
 import Analytics from "./Analytics.jsx";
+import CloudSync, { SyncBadge, SyncBanner, useCloudSync } from "./CloudSync.jsx";
 import Labels from "./Labels.jsx";
 import LocalData from "./LocalData.jsx";
 import ParserLibrary from "./ParserLibrary.jsx";
@@ -70,6 +71,8 @@ const archivePage = {
 const mergePage = { title: "Merge Merchants", description: "Keep one merchant and move the other merchants’ transaction links to it." };
 const dataPage = { title: "Local data", description: "See what Ledger keeps in this browser and remove individual records." };
 
+const syncPage = { title: "Cloud sync", description: "Keep Ledger the same on all your devices." };
+
 const navGroups = [
   { id: "nav-transactions", title: "Transactions", links: ["expenses", "credits", "analytics"] },
   { id: "nav-library", title: "Library", links: ["merchants", "labels", "parsers"] },
@@ -107,10 +110,11 @@ export default function App() {
   const archive = view === "transactions";
   const merge = view === "merge-merchants";
   const localData = view === "local-data";
+  const syncing = view === "sync";
   const restoring = view === "import-workspace";
   const pageId = merge ? "merchants" : restoring ? "export-workspace"
-    : archive || localData || Object.hasOwn(pages, view) ? view : "import";
-  const { title, description } = merge ? mergePage : archive ? archivePage : localData ? dataPage : pages[pageId];
+    : archive || localData || syncing || Object.hasOwn(pages, view) ? view : "import";
+  const { title, description } = merge ? mergePage : archive ? archivePage : localData ? dataPage : syncing ? syncPage : pages[pageId];
   const params = new URLSearchParams(query);
   const helperSection = params.get("section") === "helpers";
   const archiveParserId = archive ? params.get("parser") ?? "" : "";
@@ -171,6 +175,8 @@ export default function App() {
     setRestoreCount((count) => count + 1);
   }
 
+  const sync = useCloudSync(saved.data, restoreSavedWorkspace);
+
   return (
     <div className="layout">
       <a className="skip-link" href="#main-content" onClick={(event) => {
@@ -183,7 +189,7 @@ export default function App() {
             <span className="brand-mark"><Mascot /></span>
             <span>Ledger <small>FINANCE WORKSPACE</small></span>
           </a>
-          <span className="local-badge sidebar-badge"><span /> On this device</span>
+          <SyncBadge sync={sync} className="sidebar-badge" />
           {/* Small screens keep the navigation bar for everyday pages. */}
           <a href="#export-workspace" className="icon-button header-backups" aria-label="Backups" title="Backups"
             aria-current={pageId === "export-workspace" ? "page" : undefined}><HardDrive size={20} aria-hidden="true" /></a>
@@ -200,14 +206,15 @@ export default function App() {
         </nav>
         <div className="sidebar-note">
           <LockKeyhole size={17} />
-          <div><strong>Local workspace</strong><p>PDFs are processed on this device.</p></div>
+          <div><strong>Private PDFs</strong><p>PDFs are processed on this device.</p></div>
         </div>
       </aside>
 
       <div className="workspace">
+        <SyncBanner sync={sync} />
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /> {title}</div>
-          <span className="local-badge"><span /> On this device</span>
+          <SyncBadge sync={sync} />
         </header>
 
         <main className="main-content" id="main-content" ref={main} tabIndex={-1}>
@@ -252,6 +259,7 @@ export default function App() {
             />
           )}
           {localData && <LocalData workspace={saved.data} onSave={updateSavedWorkspace} />}
+          {syncing && <CloudSync sync={sync} />}
           {pageId === "export-workspace" && (
             <Backups workspace={saved.data} restoring={restoring} onRestore={restoreSavedWorkspace} />
           )}

@@ -7,7 +7,7 @@
 [workspace.js](../src/workspace.js) keeps everything in one JSON document in `localStorage`, under `ledger-workspace-v2`. PDFs and their extracted text are not stored.
 
 - Data belongs to one browser profile and one address. `http://localhost:5173`, `http://127.0.0.1:5173` and `http://localhost:4173` are three separate workspaces.
-- Clearing site data deletes it. There is no sync, so [download a backup](Using-Ledger.md#backups) now and then.
+- Clearing site data deletes it. Turn on [cloud sync](#cloud-sync) or [download a backup](Using-Ledger.md#backups) now and then.
 - If the document cannot be read, Ledger shows an error and does not overwrite it.
 - Data from the earlier `v1` format is not read or converted.
 
@@ -87,6 +87,21 @@ A **statement row** is evidence and is not rewritten by edits. A **transaction**
 - These are refused with a message if the data changed since you opened them: review actions, saving or rejecting an import, editing a transaction, merchant, parser or label, merging, and deleting a parser or merchant.
 - Bulk label changes are refused only if a selected transaction no longer exists. Deletions, enrichment status changes and label deletions apply to the latest data without that check.
 - Saving an import commits its rows, transactions, merchants and labels in one write, so it either fully succeeds or leaves the review as it was.
+
+## Cloud sync
+
+After you sign in, the same JSON document is also kept in Netlify Blobs, as one gzip file per account. It is not end-to-end encrypted: anyone with access to the Netlify project can read it. Only the latest copy is kept.
+
+| When | What happens |
+| --- | --- |
+| Ledger loads | It checks the cloud version and downloads the file only if it is newer. |
+| Every 5 minutes, or when the tab is hidden | It uploads, only if something changed. |
+| **Sync now** | It uploads straight away. |
+
+- `ledger-cloud-sync-v1` in `localStorage` holds the account ID, the cloud version and a SHA-256 hash of the data last synced. Data with a different hash is unsynced.
+- An upload names the version it is based on, and is refused if the cloud has a newer one. If both copies changed, Ledger asks which to keep. It does not merge them.
+- An upload cut short by closing the browser is not lost. The change is still on that device and uploads the next time Ledger opens there.
+- An open tab does not look for changes from other devices until it is reloaded.
 
 ## Backup file
 

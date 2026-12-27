@@ -22,6 +22,16 @@ Open [http://localhost:5173](http://localhost:5173/) or the URL printed by Vite.
 | `npm run test:e2e` | Build and run Playwright against the production preview on `127.0.0.1:4174`. |
 | `npm test` | Run both suites. |
 
+## Cloud sync setup
+
+Sync works on the Netlify site. `npm start` and `npm run preview` do not serve the sign-in or the function, so Ledger stays local there.
+
+1. In the Netlify project, open **Identity** and select **Enable Identity**.
+2. In **Identity > Registration > Registration preferences**, choose **Invite only**.
+3. Deploy, then invite the user from **Identity > Users**. The email link opens Ledger to choose a password.
+
+The function in `netlify/functions` is found without a configuration file, and Blobs needs no setup. Deploy previews use the same accounts and the same cloud data as the live site.
+
 ## Run the automation
 
 After installing dependencies, install the Playwright browser once:

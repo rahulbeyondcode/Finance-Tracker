@@ -13,6 +13,7 @@ export function useCloudSync(data, onReplace) {
   const downloaded = useRef(false);
   const latest = useRef(null);
   const userId = state.user?.id;
+  const waiting = state.unsynced || Boolean(state.error);
 
   function update(changes) {
     setState((current) => ({ ...current, ...changes }));
@@ -63,16 +64,19 @@ export function useCloudSync(data, onReplace) {
     if (!userId) return;
     downloaded.current = false;
     latest.current.syncNow();
-    const timer = window.setInterval(() => latest.current.syncIfNeeded(), SYNC_INTERVAL);
     function syncWhenLeaving() {
       if (document.visibilityState === "hidden") latest.current.syncIfNeeded();
     }
     document.addEventListener("visibilitychange", syncWhenLeaving);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", syncWhenLeaving);
-    };
+    return () => document.removeEventListener("visibilitychange", syncWhenLeaving);
   }, [userId]);
+
+  // Counts from the first unsynced change. Undoing it or syncing stops the timer, and a failed sync is retried.
+  useEffect(() => {
+    if (!userId || !waiting) return;
+    const timer = window.setInterval(() => latest.current.syncIfNeeded(), SYNC_INTERVAL);
+    return () => window.clearInterval(timer);
+  }, [userId, waiting]);
 
   useEffect(() => {
     if (!userId) return;
@@ -233,7 +237,7 @@ function AccountStatus({ sync }) {
   return (
     <div className="card-body">
       <p>Signed in as <strong>{sync.user.email}</strong>. Status: <strong>{syncLabel(sync)}</strong></p>
-      <p>Changes upload every 5 minutes and when you leave this tab. Reload Ledger to get changes from another device. Signing out keeps the data on this device.</p>
+      <p>Changes upload within 5 minutes, or as soon as you leave this tab. Reload Ledger to get changes from another device. Signing out keeps the data on this device.</p>
       {error && <p className="notice error" role="alert"><CircleAlert size={17} /> {error}</p>}
       <div className="sync-actions">
         <button type="button" className="button primary" disabled={busy || !sync.unsynced} onClick={sync.syncNow}>

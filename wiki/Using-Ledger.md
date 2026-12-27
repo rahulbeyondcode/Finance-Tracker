@@ -238,7 +238,7 @@ The archive shows the rows from every saved statement, including overlapping cop
 Open the status badge at the top and sign in to continue on another device. Accounts are by invitation only.
 
 - Ledger loads the latest cloud copy when it opens. Reload the page to get changes made on another device.
-- Changes upload every 5 minutes and when you leave the tab. A banner shows while something is unsynced, with **Sync now**.
+- Changes upload 5 minutes after the first one, or as soon as you leave the tab. Undoing a change before then cancels the upload. A banner shows while something is unsynced, with **Sync now**.
 - If this device and the cloud both changed, choose **Keep this device** or **Use cloud copy**. The one you do not choose is replaced.
 - Signing out keeps the data on the device.
 

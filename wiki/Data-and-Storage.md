@@ -95,7 +95,8 @@ After you sign in, the same JSON document is also kept in Netlify Blobs, as one 
 | When | What happens |
 | --- | --- |
 | Ledger loads | It checks the cloud version and downloads the file only if it is newer. |
-| Every 5 minutes, or when the tab is hidden | It uploads, only if something changed. |
+| 5 minutes after the first unsynced change | It uploads. Undoing the change stops the timer, and the next change starts a new 5 minutes. |
+| The tab is hidden | It uploads straight away, only if something changed. |
 | **Sync now** | It uploads straight away. |
 
 - `ledger-cloud-sync-v1` in `localStorage` holds the account ID, the cloud version and a SHA-256 hash of the data last synced. Data with a different hash is unsynced.

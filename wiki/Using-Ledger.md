@@ -80,7 +80,7 @@ Saving an edit accepts the time shown, even the default 12:00 AM, and marks the 
 
 ### Review filters and summary
 
-**Review rows** and **Direction** filter the preview. Saving and rejecting always apply to the whole review. Each count in the summary opens its rows in a new tab. After saving, the counts link to the affected expenses or credits.
+**Review rows** and **Direction** filter the preview. Review options with matching rows are listed first, then the empty ones, each in alphabetical order. Saving and rejecting always apply to the whole review. Each count in the summary opens its rows in a new tab. After saving, the counts link to the affected expenses or credits.
 
 ### Helper data
 

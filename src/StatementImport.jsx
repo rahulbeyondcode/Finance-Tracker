@@ -130,7 +130,9 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
   const staleSummary = Boolean(requestedReview && (!revision ||
     (requestedBatch && requestedBatch !== batch) ||
     (requestedRun && requestedRun !== pendingImport.enrichment?.id)));
-  const reviewOptions = summary.flatMap(({ items }) => items);
+  // Options that match something come first, each part in alphabetical order.
+  const reviewOptions = summary.flatMap(({ items }) => items)
+    .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.label.localeCompare(b.label));
   const selectedReview = reviewOptions.find(({ id }) => id === requestedReview);
   const direction = params.get("direction") ?? "";
   const matchingRows = rows.filter((row) => (!selectedReview || selectedReview.match(row)) &&

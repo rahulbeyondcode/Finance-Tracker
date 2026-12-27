@@ -144,6 +144,15 @@ export async function deleteParser(original) {
   }, "The parser could not be deleted.");
 }
 
+// Newest first, so the passwords most likely to work are tried first.
+export async function saveStatementPassword(password) {
+  return updateWorkspace((workspace) => {
+    const saved = workspace.statementPasswords ?? [];
+    if (saved.includes(password)) return { workspace };
+    return { workspace: { ...workspace, statementPasswords: [password, ...saved] } };
+  }, "The password could not be saved. Browser storage may be disabled or full.");
+}
+
 export async function importHelperData(data, file) {
   return updateWorkspace((workspace) => {
     if (!/\.json$/i.test(file)) throw new Error("Choose a .json file.");

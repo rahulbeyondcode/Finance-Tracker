@@ -9,10 +9,11 @@ An import goes through these stages: read the PDF, match a parser, tag the rows,
 1. The form accepts one file with a `.pdf` extension or PDF type, up to 25 MiB.
 2. [pdf.js](../src/pdf.js) computes a SHA-256 fingerprint of the file. This needs localhost or HTTPS.
 3. **A PDF that is already pending or saved stops here.** Its stored rows are reused, so no parser runs and no tags are asked for. This works even if the parser has since been edited or deleted.
-4. PDF.js extracts the text in a bundled worker, with `isEvalSupported: false`. Each nonblank item keeps its `x` and `y` position. Text is normalised with Unicode NFKC, trimmed, and has repeated spaces collapsed.
-5. Items are grouped into lines from top to bottom with a two-point tolerance, then sorted left to right. Positions keep the debit, credit and balance columns apart even when one is blank.
-6. A payment activity report (a transaction history with payment IDs, pay/collect and Dr/Cr columns, such as a BHIM export) is refused. Convert it to [helper JSON](#helper-data) instead.
-7. Every saved parser runs on the extracted pages.
+4. A locked PDF is opened with the [saved statement passwords](Data-and-Storage.md#records), newest first. If none work, Ledger asks for the password and saves it once it opens the PDF, even if no parser matches. This check runs as soon as the file is chosen.
+5. PDF.js extracts the text in a bundled worker, with `isEvalSupported: false`. Each nonblank item keeps its `x` and `y` position. Text is normalised with Unicode NFKC, trimmed, and has repeated spaces collapsed.
+6. Items are grouped into lines from top to bottom with a two-point tolerance, then sorted left to right. Positions keep the debit, credit and balance columns apart even when one is blank.
+7. A payment activity report (a transaction history with payment IDs, pay/collect and Dr/Cr columns, such as a BHIM export) is refused. Convert it to [helper JSON](#helper-data) instead.
+8. Every saved parser runs on the extracted pages.
 
 The PDF itself is never stored. Ledger keeps its filename and fingerprint.
 
@@ -182,7 +183,7 @@ Helper records added after a run are used only when you click **Enrich Data** ag
 | No file, wrong type, over 25 MB, or several files dropped | The form reports it before reading anything. |
 | No saved parsers | You are asked to add one, unless the PDF is already known. |
 | Damaged PDF | A general "could not be opened" message. |
-| Password-protected PDF | You are asked for an unlocked copy. |
+| Password-protected PDF | Saved passwords are tried first. If none work, you are asked for the password. |
 | Scanned PDF with no text | Not supported; there is no text recognition. |
 | Payment activity report | You are directed to the helper uploader. |
 | Parser reported issues | Readable rows are shown, but the batch cannot be saved. Fix the parser, reject the import and preview again. Rejecting clears every statement in the review. |

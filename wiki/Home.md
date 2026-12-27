@@ -51,7 +51,7 @@ The handoff records what was agreed; the wiki describes what the code does. Late
 
 ## Current limits
 
-- Each statement layout needs a matching saved parser. Scanned and password-protected PDFs are not supported.
+- Each statement layout needs a matching saved parser. Scanned PDFs are not supported.
 - Transfers between your own accounts are left out only in Analytics. They still count in the Expenses and Credits totals. Refunds appear in Credits and are not subtracted from spending.
 - Printed balances are kept as evidence for matching. Ledger does not check that a statement adds up.
 - INR is the default everywhere. Other currency codes are accepted and totalled separately, but amounts always use two decimal places.

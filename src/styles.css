@@ -981,7 +981,10 @@ a.summary-item:hover { background: var(--lavender-soft); }
 .confirm-dialog::backdrop, .merchant-dialog::backdrop { background: #3b2f5280; }
 .confirm-dialog h2, .merchant-dialog h2 { font-size: 17px; }
 .confirm-dialog > p:not(.notice) { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.merchant-match-dialog form { margin-top: 12px; }
+.merchant-match-dialog form, .password-prompt form { margin-top: 12px; }
+.password-prompt > p { overflow-wrap: anywhere; }
+.password-input { display: flex; align-items: center; gap: 6px; }
+.password-input input { flex: 1; min-width: 0; }
 .confirm-actions { justify-content: flex-end; margin-top: 16px; }
 .footer { display: flex; align-items: center; gap: 6px; margin-top: 15px; color: var(--muted); font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

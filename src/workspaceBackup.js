@@ -71,8 +71,9 @@ function validateWorkspace(workspace) {
       new Set(records.map(({ id }) => id)).size === records.length, section);
   }
 
-  const { parsers, imports, transactionHistory, merchants, categories, tags, helpers, pendingImport, analytics } = workspace;
+  const { parsers, imports, transactionHistory, merchants, categories, tags, helpers, pendingImport, analytics, statementPasswords } = workspace;
   require(analytics === undefined || validFields(analytics, { countedTransfers: textList, leftOutTagIds: textList }), "analytics choices");
+  require(statementPasswords === undefined || textList(statementPasswords), "statement passwords");
   require(parsers.every((parser) => hasText(parser, "name", "code") && textList(parser.tagIds)), "parsers");
   require(categories.every(isCategory) && tags.every(isTag), "categories or tags");
   require(merchants.every((merchant) =>

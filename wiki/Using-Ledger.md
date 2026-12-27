@@ -36,7 +36,7 @@ On phones the main pages are in a bar at the bottom, **Backups** is an icon at t
 
 ## Statement imports
 
-1. Choose or drop one PDF, up to 25 MB, and click **Preview transactions**. If several parsers match, choose one.
+1. Choose or drop one PDF, up to 25 MB, and click **Preview transactions**. If several parsers match, choose one. If the PDF is locked, Ledger tries the passwords that worked before and asks only if none do. A password that works is saved for next time.
 2. In **Tag statement transactions**, keep or change the tags. The first tag is the account, so use the same one each time for that account. To tag only some rows, select them, change the tags and click **Apply tags**.
 3. Click **Add to review**. Repeat for more PDFs; they collect in the same review.
 4. Resolve anything that blocks saving, and make any edits.
@@ -248,7 +248,7 @@ Open the status badge at the top and sign in to continue on another device. Acco
 
 The page has two tabs: **Save a backup** and **Restore a backup**. Each lists what its backup contains, leaving out anything with a count of zero.
 
-**Download backup** saves one file with everything in Ledger: transactions, statements, parsers, merchants, labels, helpers and any pending review. It is not encrypted and contains your financial data, so keep it somewhere private. Original PDFs are not included.
+**Download backup** saves one file with everything in Ledger: transactions, statements, parsers, merchants, labels, helpers, statement passwords and any pending review. It is not encrypted and contains your financial data, so keep it somewhere private. Original PDFs are not included.
 
 To restore or move to another browser:
 

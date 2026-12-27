@@ -35,7 +35,7 @@ function isPaymentActivityReport(lines) {
     /\bdr\s*\/\s*cr\b/i.test(text);
 }
 
-export async function readStatementMatches(file, parsers, knownStatements) {
+async function readFile(file) {
   if (!globalThis.crypto?.subtle) {
     throw new Error("Open this app on localhost or over HTTPS to import a PDF.");
   }
@@ -45,11 +45,49 @@ export async function readStatementMatches(file, parsers, knownStatements) {
   const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+  return { bytes, fingerprint };
+}
+
+// Tries each password in turn. The task fails with a PasswordException once none are left.
+function openPdf(bytes, passwords) {
+  const task = getDocument({ data: bytes, isEvalSupported: false });
+  let tried = 0;
+  task.onPassword = (tryPassword) => {
+    tryPassword(tried < passwords.length ? passwords[tried++] : new Error("No saved password opened this PDF."));
+  };
+  return { task, usedPassword: () => tried > 0 };
+}
+
+function openError(error) {
+  if (error.name === "PasswordException") {
+    return Object.assign(new Error("This PDF is password-protected."), { needsPassword: true });
+  }
+  return new Error("This PDF could not be opened. Check the file and try again.");
+}
+
+// Returns "open", "unlocked" when one of the passwords worked, or "locked" when none did.
+export async function checkPdf(file, passwords, knownStatements = []) {
+  const { bytes, fingerprint } = await readFile(file);
+  if (knownStatements.some((statement) => statement.fingerprint === fingerprint)) return "open";
+  const { task, usedPassword } = openPdf(bytes, passwords);
+  try {
+    await task.promise;
+    return usedPassword() ? "unlocked" : "open";
+  } catch (error) {
+    const failure = openError(error);
+    if (failure.needsPassword) return "locked";
+    throw failure;
+  } finally {
+    await task.destroy();
+  }
+}
+
+export async function readStatementMatches(file, parsers, knownStatements, passwords = []) {
+  const { bytes, fingerprint } = await readFile(file);
   if (knownStatements.some((statement) => statement.fingerprint === fingerprint)) {
     return [{ statement: { fingerprint } }];
   }
-  if (!parsers.length) throw new Error("Add a parser function in Parser Library before importing a PDF.");
-  const task = getDocument({ data: bytes, isEvalSupported: false });
+  const { task } = openPdf(bytes, passwords);
   const pages = [];
 
   try {
@@ -61,14 +99,12 @@ export async function readStatementMatches(file, parsers, knownStatements) {
       page.cleanup();
     }
   } catch (error) {
-    if (error.name === "PasswordException") {
-      throw new Error("This PDF is password-protected. Choose an unlocked copy.");
-    }
-    throw new Error("This PDF could not be opened. Check the file and try again.");
+    throw openError(error);
   } finally {
     await task.destroy();
   }
 
+  if (!parsers.length) throw new Error("Add a parser function in Parser Library before importing a PDF.");
   if (!pages.some((lines) => lines.length)) {
     throw new Error("No selectable text was found. Scanned statements are not supported yet.");
   }

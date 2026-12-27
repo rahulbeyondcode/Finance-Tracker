@@ -247,7 +247,6 @@ const rejectedPdfs = [
     Buffer.from(sample.toString("latin1").replace(/^BT .* ET$/gm, (command) => " ".repeat(command.length)), "latin1"),
     "No selectable text was found",
   ],
-  ["a password-protected PDF", protectedPdf, "This PDF is password-protected"],
 ];
 
 for (const [scenario, buffer, message] of rejectedPdfs) {
@@ -262,6 +261,62 @@ for (const [scenario, buffer, message] of rejectedPdfs) {
     expect((await storedWorkspace(page)).imports).toEqual([]);
   });
 }
+
+function lockedPdf(text, userPassword) {
+  const pdf = new jsPDF({ encryption: { userPassword, ownerPassword: "test-owner" } });
+  pdf.text(text, 20, 20);
+  return Buffer.from(pdf.output("arraybuffer"));
+}
+
+test("asks for a PDF password once, then unlocks later PDFs with it", async ({ page }) => {
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  const prompt = page.getByRole("dialog", { name: "This PDF is locked" });
+  const password = prompt.getByLabel("PDF password", { exact: true });
+
+  await uploadPdf(page, "first.pdf", lockedPdf("First", "test-user"));
+  await password.fill("wrong");
+  await button(prompt, "Unlock").click();
+  await expect(prompt.getByRole("alert")).toContainText("That password did not work");
+  expect((await storedWorkspace(page)).statementPasswords).toBeUndefined();
+  await password.fill("test-user");
+  await button(prompt, "Unlock").click();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.getByText("Unlocked", { exact: true })).toBeVisible();
+  expect((await storedWorkspace(page)).statementPasswords).toEqual(["test-user"]);
+
+  await page.reload();
+  await uploadPdf(page, "second.pdf", lockedPdf("Second", "test-user"));
+  await expect(page.getByText("Unlocked with a saved password", { exact: true })).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+});
+
+test("keeps a locked PDF selected when the password prompt is cancelled", async ({ page }) => {
+  await addParser(page, "Main bank");
+  await pageLink(page, "Statement imports").click();
+  const prompt = page.getByRole("dialog", { name: "This PDF is locked" });
+  await uploadPdf(page, "statement.pdf", protectedPdf);
+  await button(prompt, "Cancel").click();
+  await expect(prompt).toHaveCount(0);
+  await button(page, "Preview transactions").click();
+  await expect(prompt).toBeVisible();
+  const workspace = await storedWorkspace(page);
+  expect(workspace.imports).toEqual([]);
+  expect(workspace.statementPasswords).toBeUndefined();
+});
+
+test("asks for the PDF password again before asking for a parser", async ({ page }) => {
+  await page.goto("/#import");
+  const prompt = page.getByRole("dialog", { name: "This PDF is locked" });
+  await uploadPdf(page, "statement.pdf", lockedPdf("Statement", "test-user"));
+  await button(prompt, "Cancel").click();
+  await button(page, "Preview transactions").click();
+  await prompt.getByLabel("PDF password", { exact: true }).fill("test-user");
+  await button(prompt, "Unlock").click();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("Add a parser function in Parser Library");
+  expect((await storedWorkspace(page)).statementPasswords).toEqual(["test-user"]);
+});
 
 test("shows the readable rows but does not let an incomplete import save", async ({ page }) => {
   await addParser(page, "Main bank");

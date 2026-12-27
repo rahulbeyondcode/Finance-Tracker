@@ -24,7 +24,8 @@ npm test
 | Create named parsers, reuse one for a different PDF, and reload | Each import keeps the correct parser tag, and all saved data is restored after reload. |
 | Filter by parser, switch to JSON, and download | The downloaded JSON matches the filtered preview and contains a parser ID and name on every row. |
 | Try an empty name, no file, a non-PDF, a file over 25 MB, or a multi-file drop | The app displays the relevant validation message and does not write data. |
-| Supply a damaged, unsupported, password-protected, or text-free PDF | The app explains the error without writing data. |
+| Supply a damaged, unsupported, or text-free PDF | The app explains the error without writing data. |
+| Supply a password-protected PDF | The app asks for the password. Wrong passwords are not saved. A working one is saved and unlocks later PDFs. Cancelling saves nothing, and previewing asks again. |
 | Supply an unreadable row, invalid statement period, or missing table | The parser identifies the problem. A partial preview cannot be saved. |
 | Repeat an import with the same bytes, or reuse a parser name with different case, spacing or Unicode width | An identical PDF has no new records, regardless of filename or parser. Parser names remain unique. |
 | Import different PDFs with overlapping rows, repeated debits, or different accounts | Every statement row is archived and the history keeps one record per matched occurrence. Ambiguous repeats block the batch until resolved. |
@@ -64,4 +65,4 @@ npm test
 | Enter a time by keyboard | Focus moves between hour and minute, and incomplete or invalid times show an error. |
 | Import a payment activity report | The app directs the user to the helper uploader and stages nothing. |
 
-The tests use synthetic statements and controlled variants. The encrypted fixture is a blank one-page PDF generated with `qpdf` and a test-only password. The tests do not send PDFs to Claude.
+The tests use synthetic statements and controlled variants. Locked PDFs are generated during the test, apart from one encrypted fixture: a blank one-page PDF generated with `qpdf` and a test-only password. The tests do not send PDFs to Claude.

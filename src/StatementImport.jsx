@@ -18,19 +18,22 @@ import Mascot from "./Mascot.jsx";
 import MerchantExpenseHistory from "./MerchantExpenseHistory.jsx";
 import MerchantMatch from "./MerchantMatch.jsx";
 import { createMerchantDirectory, merchantName } from "./merchantData.js";
+import PasswordPrompt from "./PasswordPrompt.jsx";
 import StatementConflict from "./StatementConflict.jsx";
 import StatementTagging from "./StatementTagging.jsx";
 import { getPendingStatements, previewRowKey } from "./statementHistory.js";
 import TransactionEditor from "./TransactionEditor.jsx";
 import { TransactionView } from "./Transactions.jsx";
 import { enrichImport, getReviewTaxonomy, linkPreviewMerchant, rejectImport, resolveHelperMatch, resolveMerchantMatch,
-  resolveStatementConflict, saveImport, savePreviewEdit, savePreviewMerchant, setPreviewRowExcluded, stageStatement } from "./workspace.js";
+  resolveStatementConflict, saveImport, savePreviewEdit, savePreviewMerchant, saveStatementPassword, setPreviewRowExcluded, stageStatement } from "./workspace.js";
 import { countLabel, getMerchantKey } from "./transactionData.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 export default function StatementImport({ workspace, savedTransactions, onSave, params, onParamsChange }) {
   const [file, setFile] = useState(null);
+  const [unlockNote, setUnlockNote] = useState("");
+  const [passwordPrompt, setPasswordPrompt] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [pending, setPending] = useState("");
   const [formError, setFormError] = useState("");
@@ -48,6 +51,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
   const [merchantHistory, setMerchantHistory] = useState(null);
   const [helperForm, setHelperForm] = useState(0);
   const fileInput = useRef(null);
+  const previewButton = useRef(null);
   const helperPicker = useRef(null);
   const parserChoiceHeading = useRef(null);
   const previewHeading = useRef(null);
@@ -199,9 +203,10 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
     onParamsChange(next);
   }
 
-  function selectFile(nextFile) {
+  async function selectFile(nextFile) {
     resetFeedback();
     setFile(null);
+    setUnlockNote("");
     if (!nextFile) return;
     if (
       !nextFile.name.toLowerCase().endsWith(".pdf") &&
@@ -215,6 +220,33 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
       return;
     }
     setFile(nextFile);
+    setPending("check");
+    try {
+      const { checkPdf } = await import("./pdf.js");
+      const status = await checkPdf(nextFile, workspace.statementPasswords ?? [], [...imports, ...statements]);
+      if (status === "unlocked") setUnlockNote("Unlocked with a saved password");
+      if (status === "locked") setPasswordPrompt({ resumePreview: false });
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function unlockFile(password) {
+    const { checkPdf } = await import("./pdf.js");
+    if (await checkPdf(file, [password]) === "locked") {
+      throw new Error("That password did not work. Check it and try again.");
+    }
+    const { workspace: updated } = await saveStatementPassword(password);
+    onSave(updated);
+    setUnlockNote("Unlocked");
+  }
+
+  function closePasswordPrompt(password) {
+    setPasswordPrompt(null);
+    if (password && passwordPrompt.resumePreview) previewFile([password]);
+    else previewButton.current?.focus();
   }
 
   function handleDrop(event) {
@@ -253,10 +285,14 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
       setFormError("Choose a statement PDF first.");
       return;
     }
+    await previewFile(workspace.statementPasswords);
+  }
+
+  async function previewFile(passwords) {
     setPending("preview");
     try {
       const { readStatementMatches } = await import("./pdf.js");
-      const matches = await readStatementMatches(file, parsers, [...imports, ...statements]);
+      const matches = await readStatementMatches(file, parsers, [...imports, ...statements], passwords);
       if (matches.length === 1) {
         if (matches[0].parser) setTagging({ match: matches[0] });
         else await addStatement(matches[0]);
@@ -264,7 +300,8 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
         setParserChoice({ matches });
       }
     } catch (error) {
-      setFormError(error.message);
+      if (error.needsPassword) setPasswordPrompt({ resumePreview: true });
+      else setFormError(error.message);
     } finally {
       setPending("");
     }
@@ -398,6 +435,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
                     ).toLocaleString()}{" "}
                     KB
                   </span>
+                  {unlockNote && <span role="status">{unlockNote}</span>}
                 </div>
                 <button
                   className="icon-button"
@@ -446,6 +484,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
           )}
           {savedResult && <SavedImportSummary result={savedResult} />}
           <button
+            ref={previewButton}
             className="button primary preview-button"
             type="submit"
             disabled={locked}
@@ -453,6 +492,10 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
             {pending === "preview" ? (
               <>
                 Reading statement… <LoaderCircle className="spin" size={17} />
+              </>
+            ) : pending === "check" ? (
+              <>
+                Checking PDF… <LoaderCircle className="spin" size={17} />
               </>
             ) : (
               <>
@@ -687,6 +730,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
           }}
           onClose={() => setEditor(null)} />
       )}
+      {passwordPrompt && <PasswordPrompt fileName={file.name} onUnlock={unlockFile} onClose={closePasswordPrompt} />}
       {tagging && (
         <StatementTagging
           match={tagging.match}

@@ -1,6 +1,6 @@
 (async () => {
   // ---------- config ----------
-  const SPENT_FROM     = "GoldX UPI";
+  const SPENT_FROM     = "Gold X UPI";
   const SUBJECT_FILTER = /Transaction Confirmation/i; // set to null to process every mail
   const DATE_FROM_BODY = false;  // false = date from mail header (as in your example), true = date written in the mail body
   const LOAD_TIMEOUT   = 25000;  // max wait (ms) per mail for the body to load

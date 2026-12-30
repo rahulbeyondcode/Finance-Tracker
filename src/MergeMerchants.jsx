@@ -112,7 +112,7 @@ export default function MergeMerchants({ merchants, transactions, taxonomy, onSa
             <div><dt>Merchants being merged</dt><dd>{selection.sources.map((merchant) =>
               `${merchantName(merchant)} (${countLabel(counts.get(merchant.id) ?? 0, "transaction")})`).join(" · ")}</dd></div>
             <div><dt>Linked transactions to move</dt><dd>{relinked}</dd></div>
-            <div><dt>Combined aliases</dt><dd>{aliases.join(" · ") || "—"}</dd></div>
+            <div><dt>Combined aliases</dt>{aliases.length ? aliases.map((alias) => <dd key={alias}>{alias}</dd>) : <dd>—</dd>}</div>
             <div><dt>Default title</dt><dd>{draft.defaultTitle || "—"}</dd></div>
             <div><dt>Default description</dt><dd>{draft.defaultDescription || "—"}</dd></div>
             <div><dt>Category</dt><dd>{category?.title ?? "—"}</dd></div>

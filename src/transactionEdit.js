@@ -1,5 +1,8 @@
 import { isCurrencyCode, isTransactionDate, normalizeTransactionTime } from "./transactionData.js";
 
+// The merchant choice for a name typed in the editor that has no profile yet.
+export const NEW_MERCHANT = "new";
+
 const factFields = ["date", "amount", "currency", "direction"];
 
 export function editTransactionDetails(original, corrections, draft) {

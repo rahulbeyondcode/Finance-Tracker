@@ -27,6 +27,7 @@ import { TransactionView } from "./Transactions.jsx";
 import { enrichImport, getReviewTaxonomy, linkPreviewMerchant, rejectImport, resolveHelperMatch, resolveMerchantMatch,
   resolveStatementConflict, saveImport, savePreviewEdit, savePreviewMerchant, saveStatementPassword, setPreviewRowExcluded, stageStatement } from "./workspace.js";
 import { countLabel, getMerchantKey } from "./transactionData.js";
+import { useFileDrop } from "./useFileDrop.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
@@ -34,7 +35,6 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
   const [file, setFile] = useState(null);
   const [unlockNote, setUnlockNote] = useState("");
   const [passwordPrompt, setPasswordPrompt] = useState(null);
-  const [dragging, setDragging] = useState(false);
   const [pending, setPending] = useState("");
   const [formError, setFormError] = useState("");
   const [enrichmentError, setEnrichmentError] = useState("");
@@ -59,6 +59,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
   const successMessage = useRef(null);
   const { parsers, imports, pendingImport } = workspace;
   const locked = Boolean(pending);
+  const { dragging, dropProps } = useFileDrop({ disabled: locked, onFiles: dropFiles });
   const statements = useMemo(() => getPendingStatements(workspace), [workspace]);
   const batch = pendingImport?.batchId ?? statements[0]?.id;
   const latestStatement = statements.at(-1)?.id;
@@ -249,17 +250,13 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
     else previewButton.current?.focus();
   }
 
-  function handleDrop(event) {
-    event.preventDefault();
-    setDragging(false);
-    if (locked) return;
-    const { files } = event.dataTransfer;
+  function dropFiles(files) {
     if (files.length > 1) {
       selectFile(null);
       setFormError("Choose one statement at a time.");
       return;
     }
-    if (files.length === 1) selectFile(files[0]);
+    selectFile(files[0]);
   }
 
   async function addStatement(match, replaceId) {
@@ -408,19 +405,7 @@ export default function StatementImport({ workspace, savedTransactions, onSave, 
           />
           <div
             className={`drop-zone${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
-            onDragOver={(event) => {
-              event.preventDefault();
-              if (!locked) setDragging(true);
-            }}
-            onDragLeave={(event) => {
-              if (
-                !(event.relatedTarget instanceof Node) ||
-                !event.currentTarget.contains(event.relatedTarget)
-              ) {
-                setDragging(false);
-              }
-            }}
-            onDrop={handleDrop}
+            {...dropProps}
           >
             {file ? (
               <>

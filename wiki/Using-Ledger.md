@@ -86,7 +86,7 @@ Saving an edit accepts the time shown, even the default 12:00 AM, and marks the 
 
 Helper data adds real times to transactions when the statement only prints dates.
 
-1. Under **Import helper data**, use **Download sample** to see the format, then **Choose JSON** (up to 25 MB).
+1. Under **Import helper data**, use **Download sample** to see the format, then drop your file on the card or click **Choose JSON** (up to 25 MB).
 2. Check the rows and click **Add helpers**. Cancelling keeps nothing.
 3. In the review, click **Enrich Data**.
 4. For each **Resolve helper match**, pick a time or keep the current one.
@@ -100,14 +100,27 @@ Both pages work the same way, with separate totals. The total covers only the ro
 | Control | Behaviour |
 | --- | --- |
 | Search | Title, description, merchant, statement name, parser or PDF filename. Ignores case and extra spaces. Cleared when you leave the page. |
-| Parser, Merchant | Show one parser or merchant. |
+| Tags | Show transactions with any of the chosen tags. Tags used by a parser, such as your accounts, are listed first, above a line. |
+| Merchant | Show one merchant. |
 | Sort by | Newest, oldest, highest or lowest. |
-| More filters | Account tag, one or more classification tags, enrichment status, merchants with or without a nickname, and missing title, description or category. |
+| More filters | Parser, enrichment status, merchants with or without a nickname, and missing title, description or category. |
 | Reset | Clears the search, filters and sorting, and returns to the current month. |
 
-With several classification tags, a transaction needs only one of them to be shown.
+With several tags, a transaction needs only one of them to be shown.
 
 Filters are kept in the page address, so they survive a reload and can be bookmarked. Example: `#expenses?from=2026-09-01&through=2026-09-30&sort=highest`.
+
+### Saved filters
+
+**Saved filters** sits above the filters. The same list appears on Expenses and Credits.
+
+1. Set the search, filters, sorting and dates you want.
+2. Click **Save current filter** and name it.
+3. Tick **Also save the dates** to bring those dates back too. Without it, the filter works with whichever dates you are viewing. **This month** and **All time** stay up to date instead of being fixed.
+
+Click a saved filter to replace the current filters with it, and click it again to turn it off. It is highlighted while it matches what is on screen. To change one, set the new filters and save them under the same name. **X** deletes only the saved filter.
+
+If you merge merchants, saved filters follow the merged merchant. A filter for a deleted tag or merchant stays in the list and shows no matches for it.
 
 ### Choosing dates
 
@@ -128,6 +141,7 @@ The list changes after the second click; press Escape to cancel the first. A pin
 
 - Click a row to see its merchant details, statement file, parser and account.
 - The pencil opens the same editor as the import review.
+- To move a transaction to another merchant, click the pencil and choose one under **Merchant**, or type a new name and add it. Clear it with **X** to leave the transaction unassigned. Only this transaction moves; later imports still follow the statement name. To move everything from a merchant, use [Merge Merchants](#merge-merchants).
 - The bin removes it from the page after confirmation. Import the statement again to restore it.
 - The **Enriched** or **Not enriched** badge controls whether later enrichment can update the transaction. Changing it does not alter the time or other details.
 
@@ -252,7 +266,7 @@ The page has two tabs: **Save a backup** and **Restore a backup**. Each lists wh
 
 To restore or move to another browser:
 
-1. On **Backups**, open **Restore a backup** and click **Choose backup file**.
+1. On **Backups**, open **Restore a backup**, then drop the file there or click **Choose backup file**.
 2. Check what’s inside.
 3. Click **Restore workspace** and confirm.
 

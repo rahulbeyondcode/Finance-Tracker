@@ -41,7 +41,7 @@ npx playwright install chromium
 npm test
 ```
 
-See the [test case matrix](../tests/README.md) for the expected behaviours. The suites contain 33 unit tests and 52 browser tests.
+See the [test case matrix](../tests/README.md) for the expected behaviours. The suites contain 42 unit tests and 57 browser tests.
 
 - [statementParser.test.js](../tests/unit/statementParser.test.js) tests the sample parser used as a fixture: multi-page tables, dates, periods, amounts and unreadable rows.
 - [statementHistory.test.js](../tests/unit/statementHistory.test.js) tests reconciliation: overlapping periods, account separation, references, ambiguous rows and merchant aliases.

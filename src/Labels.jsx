@@ -214,6 +214,7 @@ export function LabelPicker({
               {options.map((option, index) => (
                 <li key={option.id} id={`${id}-option-${index}`} role="option"
                   aria-selected={option.id === selectedOption?.id} data-active={activeIndex === index || undefined}
+                  data-group-start={(index > 0 && option.group !== options[index - 1].group) || undefined}
                   onMouseDown={(event) => event.preventDefault()} onClick={() => select(option.id)}>
                   {multiple ? <TagPill tag={option} /> : option[field]}
                 </li>

@@ -1,9 +1,10 @@
 import { reviewImport } from "./enrichment.js";
 import { normalizeHelperRecords, retainHelperRecords } from "./helperData.js";
 import { merchantDraft, uniqueAliases } from "./merchantData.js";
+import { replaceFilterMerchants } from "./savedFilters.js";
 import { getHistoryRows, getIncludedStatementRows, getPendingStatements, previewRowKey, reviewStatementImports } from "./statementHistory.js";
-import { getMerchantKey } from "./transactionData.js";
-import { editTransactionDetails } from "./transactionEdit.js";
+import { getMerchantKey, UNASSIGNED_MERCHANT } from "./transactionData.js";
+import { NEW_MERCHANT, editTransactionDetails } from "./transactionEdit.js";
 
 export const STORAGE_KEY = "ledger-workspace-v2";
 
@@ -488,6 +489,28 @@ export async function saveAnalyticsSettings(field, id, add) {
   }, "This choice could not be saved. Browser storage may be disabled or full.");
 }
 
+export const filterNameKey = (name) => name.normalize("NFKC").trim().toLowerCase();
+
+// Saved filters are shared by Expenses and Credits. `replaceId` is the filter the user agreed to replace.
+export async function saveFilter(name, { search, params, dates }, replaceId) {
+  return updateWorkspace((workspace) => {
+    const normalized = name.normalize("NFKC").trim();
+    if (!normalized || normalized.length > 60) throw new Error("Enter a filter name between 1 and 60 characters.");
+    const saved = workspace.savedFilters ?? [];
+    const existing = saved.find((filter) => filterNameKey(filter.name) === filterNameKey(normalized));
+    if (existing && existing.id !== replaceId) throw new Error("That filter name is already in use.");
+    const filter = { id: existing?.id ?? crypto.randomUUID(), name: normalized, search, params, dates };
+    const savedFilters = existing ? saved.map((entry) => entry === existing ? filter : entry) : [...saved, filter];
+    return { workspace: { ...workspace, savedFilters } };
+  }, "The filter could not be saved. Browser storage may be disabled or full.");
+}
+
+export async function deleteSavedFilter(id) {
+  return updateWorkspace((workspace) => ({
+    workspace: { ...workspace, savedFilters: (workspace.savedFilters ?? []).filter((filter) => filter.id !== id) },
+  }), "The filter could not be deleted. Browser storage may be disabled or full.");
+}
+
 export async function setTransactionEnriched(keys, enriched) {
   return updateWorkspace((workspace) => {
     const selected = new Set(keys);
@@ -849,25 +872,44 @@ export async function mergeMerchants(primary, sources, draft) {
       updated.pendingImport.merchantDecisions = Object.fromEntries(Object.entries(updated.pendingImport.merchantDecisions)
         .map(([sourceId, decision]) => [sourceId, selected.has(decision) ? primary.id : decision]));
     }
+    if (updated.savedFilters) updated.savedFilters = replaceFilterMerchants(updated.savedFilters, selected, primary.id);
     return { workspace: { ...updated, ...taxonomy, transactionHistory, merchants: [...other, profile] } };
   }, "The merchant merge could not be saved. Browser storage may be disabled or full.");
 }
 
+function merchantForSave(merchants, { merchantId, newMerchantName }) {
+  if (merchantId === NEW_MERCHANT) {
+    const profile = buildMerchant({ id: `merchant:${crypto.randomUUID()}`, name: newMerchantName.trim() }, {
+      nickname: "", defaultTitle: "", defaultDescription: "", categoryId: "", tagIds: [], aliases: [], fields: [],
+    }, merchants);
+    return { merchantId: profile.id, merchants: [...merchants, profile] };
+  }
+  if (!merchantId || merchantId === UNASSIGNED_MERCHANT) return { merchantId: null, merchants };
+  if (!merchants.some(({ id }) => id === merchantId)) {
+    throw new Error("The selected merchant was deleted. Choose another merchant.");
+  }
+  return { merchantId, merchants };
+}
+
+// Moving an expense to another merchant leaves its statement name and both merchant profiles as they are.
 export async function saveExpense(original, draft) {
   return updateWorkspace((workspace) => {
     const current = workspace.transactionHistory.find(({ id, deleted }) => id === original.id && !deleted);
     const display = current && getHistoryRows({ ...workspace, transactionHistory: [current] })[0];
     if (!display || ["date", "amount", "direction", "currency", "time", "title", "description",
-      "categoryId", "tagIds", "enriched", "timeSource"].some(
+      "categoryId", "tagIds", "enriched", "timeSource", "merchantId"].some(
       (field) => JSON.stringify(display[field]) !== JSON.stringify(original[field]),
     )) {
       throw new Error("This expense changed. Reopen it to see the latest details.");
     }
     const taxonomy = labelsForSave(workspace, draft);
     const details = editTransactionDetails(display, current.corrections, draft);
-    const expense = { ...current, ...details };
+    const { merchantId, merchants } = merchantForSave(workspace.merchants, draft);
+    const expense = { ...current, ...details, merchantId };
     const transactionHistory = workspace.transactionHistory.map((record) => record.id === expense.id ? expense : record);
-    return { workspace: { ...workspace, ...taxonomy, transactionHistory } };
+    // The review compares merchants, so it must not continue from the earlier one.
+    const updated = merchantId === (current.merchantId ?? null) ? workspace : refreshPendingReview(workspace);
+    return { workspace: { ...updated, ...taxonomy, merchants, transactionHistory } };
   }, "The expense could not be saved. Browser storage may be disabled or full.");
 }
 

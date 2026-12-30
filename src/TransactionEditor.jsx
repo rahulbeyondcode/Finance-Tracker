@@ -1,18 +1,21 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, CircleAlert, FilePenLine, LoaderCircle, LockKeyhole, LockKeyholeOpen, Store } from "lucide-react";
-import { MerchantLabels } from "./Labels.jsx";
+import { LabelPicker, MerchantLabels } from "./Labels.jsx";
+import { merchantOption } from "./merchantData.js";
 import MerchantEditor from "./MerchantEditor.jsx";
 import TimePicker, { getTimeParts, getTimeValue } from "./TimePicker.jsx";
 import { formatMoney, formatTransactionDate, getMissingReviewFields, getReviewMatchAction } from "./transactionData.js";
+import { NEW_MERCHANT } from "./transactionEdit.js";
 
 export default function TransactionEditor({
-  row, taxonomy, title, action, merchant, merchantLink, onSaveMerchant, onSave, onClose, inPreview, initialEdits,
+  row, taxonomy, title, action, merchant, merchantLink, onSaveMerchant, onSave, onClose, inPreview, initialEdits, merchantChoices,
 }) {
   const dialog = useRef(null);
   const heading = useRef(null);
   const statementDate = useRef(null);
   const headingId = useId();
   const factsId = useId();
+  const merchantHintId = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [merchantEditor, setMerchantEditor] = useState(null);
@@ -29,6 +32,7 @@ export default function TransactionEditor({
     // The picker shows minutes; keep the statement or helper's seconds when the time stays the same.
     time: timeValue === getTimeValue(originalTime) ? row.time : timeValue,
     tagIds: row.tagIds, categoryId: row.categoryId, factsUnlocked: false,
+    merchantId: row.merchantId, newMerchantName: "",
     newLabels: { categories: [], tags: [] },
     ...edits,
   };
@@ -58,13 +62,17 @@ export default function TransactionEditor({
     }));
   }
 
+  function changeMerchant(merchantId, newMerchantName = "") {
+    setEdits((current) => ({ ...current, merchantId, newMerchantName }));
+  }
+
   function resetFacts() {
     setEdits(({ date, amount, currency, direction, factsUnlocked, ...details }) => details);
     setError("");
   }
 
   function close() {
-    dialog.current.close();
+    dialog.current?.close();
     onClose();
   }
 
@@ -149,8 +157,23 @@ export default function TransactionEditor({
             <div className="transaction-merchant-card">
               <span className="heading-icon pink"><Store size={19} aria-hidden="true" /></span>
               <div>
-                <strong>{row.merchantName || row.merchantAlias}</strong>
-                {row.merchantName && row.merchantName !== row.merchantAlias && <p className="field-hint">{row.merchantAlias}</p>}
+                {merchantChoices ? (
+                  <>
+                    <LabelPicker kind="merchants" label="Merchant" describedBy={merchantHintId} openOnFocus disabled={pending}
+                      labels={[
+                        ...merchantChoices.map(merchantOption),
+                        ...(draft.newMerchantName ? [{ id: NEW_MERCHANT, title: draft.newMerchantName }] : []),
+                      ]}
+                      selectedIds={[draft.merchantId]} onSelect={(id) => changeMerchant(id, id === NEW_MERCHANT ? draft.newMerchantName : "")}
+                      onAdd={(name) => changeMerchant(NEW_MERCHANT, name)} />
+                    <p id={merchantHintId} className="field-hint">Statement name: {row.merchantAlias}</p>
+                  </>
+                ) : (
+                  <>
+                    <strong>{row.merchantName || row.merchantAlias}</strong>
+                    {row.merchantName && row.merchantName !== row.merchantAlias && <p className="field-hint">{row.merchantAlias}</p>}
+                  </>
+                )}
                 <p className="field-hint">{[row.accountTag, row.sourceFile].filter(Boolean).join(" · ")}</p>
               </div>
               {merchant && onSaveMerchant && (

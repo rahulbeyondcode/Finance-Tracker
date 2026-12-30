@@ -266,7 +266,8 @@ export default function App() {
           {(expensePage || creditPage) && (
             <Expenses key={pageId} direction={creditPage ? "credit" : "debit"}
               rows={history.filter(({ direction }) => direction === (creditPage ? "credit" : "debit"))}
-              merchants={merchants} taxonomy={taxonomy} params={params}
+              merchants={merchants} taxonomy={taxonomy} parserTagIds={new Set(parsers.flatMap(({ tagIds }) => tagIds))}
+              savedFilters={saved.data.savedFilters ?? []} params={params}
               onParamsChange={updatePageParams} onMerchantSave={updateSavedWorkspace} />
           )}
           {pageId === "analytics" && (

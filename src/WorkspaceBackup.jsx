@@ -3,6 +3,7 @@ import { ArrowRight, Check, CircleAlert, Download, FileUp, LockKeyhole } from "l
 import ConfirmDelete from "./ConfirmDelete.jsx";
 import Mascot from "./Mascot.jsx";
 import { countLabel } from "./transactionData.js";
+import { useFileDrop } from "./useFileDrop.js";
 import { readWorkspaceSnapshot, replaceWorkspace } from "./workspace.js";
 import { createWorkspaceBackup, parseWorkspaceBackup } from "./workspaceBackup.js";
 
@@ -96,9 +97,16 @@ function RestoreBackup({ onRestore }) {
   const [confirming, setConfirming] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  async function selectFile(event) {
-    const file = event.currentTarget.files[0];
-    event.currentTarget.value = "";
+  const { dragging, dropProps } = useFileDrop({ disabled: reading, onFiles: dropFiles });
+
+  function dropFiles(files) {
+    if (files.length > 1) {
+      setPreview(null);
+      setFeedback({ error: "Choose one backup file at a time." });
+    } else selectFile(files[0]);
+  }
+
+  async function selectFile(file) {
     if (!file || reading) return;
 
     setReading(true);
@@ -132,10 +140,17 @@ function RestoreBackup({ onRestore }) {
         </div>
       </div>
       <div className="backup-body">
-        <div className={`backup-file${preview ? " has-file" : ""}`}>
+        <div className={`backup-file${dragging ? " dragging" : ""}${preview ? " has-file" : ""}`} {...dropProps}>
           <Mascot pose={feedback?.message ? "happy" : "restoring"} />
           <div className="file-details">
-            <strong>{preview?.name ?? "Choose your backup file"}</strong>
+            <strong>
+              {preview?.name ?? (
+                <>
+                  <span className="drop-desktop-label">Drop your backup file here</span>
+                  <span className="drop-touch-label">Choose your backup file</span>
+                </>
+              )}
+            </strong>
             <span>{preview ? `Saved on ${new Date(preview.exportedAt).toLocaleString()}` : "Its name starts with ledger-backup"}</span>
           </div>
           <button className={`button ${preview ? "text" : "primary"}`} type="button" disabled={reading} onClick={() => input.current?.click()}>
@@ -143,7 +158,10 @@ function RestoreBackup({ onRestore }) {
           </button>
         </div>
         <input ref={input} type="file" hidden aria-label="Ledger backup file" accept=".json,application/json"
-          disabled={reading} onChange={selectFile} />
+          disabled={reading} onChange={(event) => {
+            selectFile(event.currentTarget.files[0]);
+            event.currentTarget.value = "";
+          }} />
         {preview && (
           <div className="backup-preview backup-ready">
             <div role="status">

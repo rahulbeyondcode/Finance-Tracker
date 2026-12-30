@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Download, FileJson, FileUp, LockKeyhole } from "lucide-react";
+import { Check, CircleAlert, Download, FileUp, LockKeyhole } from "lucide-react";
 import { normalizeHelperRecords, SAMPLE_HELPER_ROWS } from "./helperData.js";
 import HelperReview from "./HelperReview.jsx";
+import Mascot from "./Mascot.jsx";
 import { countLabel } from "./transactionData.js";
+import { useFileDrop } from "./useFileDrop.js";
 import { importHelperData } from "./workspace.js";
 
 const maxBytes = 25 * 1024 * 1024;
@@ -14,6 +16,7 @@ export default function HelperUpload({ helpers, chooseButtonRef, params, onSave 
   const [review, setReview] = useState(null);
   const [reading, setReading] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const { dragging, dropProps } = useFileDrop({ disabled: reading, onFiles: dropFiles });
   const savedHelpersParams = new URLSearchParams(params);
   savedHelpersParams.set("section", "helpers");
 
@@ -21,9 +24,12 @@ export default function HelperUpload({ helpers, chooseButtonRef, params, onSave 
     if (feedback?.message) result.current?.focus({ preventScroll: true });
   }, [feedback]);
 
-  async function selectFile(event) {
-    const file = event.currentTarget.files[0];
-    event.currentTarget.value = "";
+  function dropFiles(files) {
+    if (files.length > 1) setFeedback({ error: "Choose one helper file at a time." });
+    else selectFile(files[0]);
+  }
+
+  async function selectFile(file) {
     if (!file || reading) return;
     setReading(true);
     setFeedback(null);
@@ -55,11 +61,14 @@ export default function HelperUpload({ helpers, chooseButtonRef, params, onSave 
         </div>
       </div>
       <div className="helper-upload-body">
-        <div className="helper-file">
+        <div className={`helper-file${dragging ? " dragging" : ""}`} {...dropProps}>
           <div className="helper-file-info">
-            <FileJson size={23} aria-hidden="true" />
+            <Mascot pose={review || feedback?.message ? "happy" : "timing"} />
             <div className="file-details">
-              <strong>Helper JSON</strong>
+              <strong>
+                <span className="drop-desktop-label">Drop your helper JSON here</span>
+                <span className="drop-touch-label">Select a helper JSON</span>
+              </strong>
               <span>JSON only · Up to 25 MB</span>
             </div>
           </div>
@@ -74,7 +83,10 @@ export default function HelperUpload({ helpers, chooseButtonRef, params, onSave 
           </div>
         </div>
         <input ref={fileInput} type="file" hidden aria-label="Helper JSON file" accept=".json,application/json"
-          disabled={reading} onChange={selectFile} />
+          disabled={reading} onChange={(event) => {
+            selectFile(event.currentTarget.files[0]);
+            event.currentTarget.value = "";
+          }} />
         {feedback?.error && <p className="notice error" role="alert"><CircleAlert size={17} /> {feedback.error}</p>}
         {feedback?.message && (
           <p className="notice success" role="status" ref={result} tabIndex={-1}><Check size={17} /> {feedback.message}</p>

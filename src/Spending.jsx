@@ -5,6 +5,8 @@ import DateRangeCalendar from "./DateRangeCalendar.jsx";
 import { Collapse, Disclosure, DisclosureArrow } from "./Disclosure.jsx";
 import { LabelPicker } from "./Labels.jsx";
 import Mascot from "./Mascot.jsx";
+import { applyFilter, clearFilter } from "./savedFilters.js";
+import SavedFilters from "./SavedFilters.jsx";
 import SelectableExpenses from "./ExpenseBulkActions.jsx";
 import {
   compareExpenseAmounts, countLabel, decodeTransactionIds, formatTransactionDate, getMerchantGroups, getMerchantKey,
@@ -19,6 +21,13 @@ const expenseSorts = {
   highest: { label: "Highest amount", compare: (a, b) => compareExpenseAmounts(b, a) || newestFirst(a, b) },
   lowest: { label: "Lowest amount", compare: (a, b) => compareExpenseAmounts(a, b) || newestFirst(a, b) },
 };
+
+const enrichmentLabels = { enriched: "Enriched", unenriched: "Not enriched" };
+const familiarityLabels = { known: "Known merchants", unknown: "Unknown merchants" };
+const missingLabels = {
+  any: "Any missing field", title: "Missing title", description: "Missing description", categoryId: "Missing category",
+};
+const advancedKeys = ["parser", "enrichment", "familiarity", "missing"];
 
 // Matches the phone layout in styles.css.
 const phoneLayout = matchMedia("(max-width: 700px)");
@@ -40,7 +49,7 @@ function ExpenseSelect({ label, wideOnSmallPhones = false, value, onChange, chil
   );
 }
 
-export function Expenses({ rows, direction, merchants, taxonomy, params, onParamsChange, onMerchantSave }) {
+export function Expenses({ rows, direction, merchants, taxonomy, parserTagIds, savedFilters, params, onParamsChange, onMerchantSave }) {
   const [search, setSearch] = useState("");
   const [resetCount, setResetCount] = useState(0);
   const credit = direction === "credit";
@@ -50,7 +59,6 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
   const groups = useMemo(() => getMerchantGroups(rows, merchants), [rows, merchants]);
   const merchantsByKey = useMemo(() => new Map(groups.map((merchant) => [merchant.key, merchant])), [groups]);
   const parsers = useMemo(() => new Map(rows.map(({ parserId, parserName }) => [parserId, parserName])), [rows]);
-  const accounts = useMemo(() => [...new Set(rows.map(({ accountTag }) => accountTag))].sort(), [rows]);
   const dates = useMemo(() => [...new Set(rows.map(({ date }) => date))], [rows]);
   const query = getMerchantKey(search);
   const merchant = params.get("merchant") ?? "";
@@ -58,9 +66,11 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
   const currentMonth = getCurrentMonth();
   const range = readDateRange(params, dates, currentMonth);
   const { from, through } = range;
-  const account = params.get("account") ?? "";
   const tagIds = params.getAll("tag");
-  const tagOptions = [...taxonomy.tags, ...tagIds.filter((id) => !taxonomy.tags.some((tag) => tag.id === id))
+  // Parser tags name the accounts, so they come first. Each part is in alphabetical order.
+  const sortedTags = taxonomy.tags.map((tag) => ({ ...tag, group: parserTagIds.has(tag.id) ? "parser" : "other" }))
+    .sort((a, b) => b.group.localeCompare(a.group) || a.name.localeCompare(b.name));
+  const tagOptions = [...sortedTags, ...tagIds.filter((id) => !taxonomy.tags.some((tag) => tag.id === id))
     .map((id) => ({ id, name: "Unavailable tag", color: "#8a8198" }))];
   const enrichment = params.get("enrichment") ?? "";
   const familiarity = params.get("familiarity") ?? "";
@@ -72,13 +82,13 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
   const requestedSort = params.get("sort");
   const sort = Object.hasOwn(expenseSorts, requestedSort) ? requestedSort : "newest";
   const merchantName = merchantsByKey.get(merchant)?.name;
-  const advancedFilters = [account, tagIds.join(), enrichment, familiarity, missing];
-  const filters = [query, merchant, parser, selectionParam, ...advancedFilters];
+  const advancedFilters = [parser, enrichment, familiarity, missing];
+  const filters = [query, tagIds.join(), merchant, selectionParam, ...advancedFilters];
   // Phones fold the filters behind a button so the list starts sooner.
   const [showFilters, setShowFilters] = useState(false);
   const onPhone = useSyncExternalStore(subscribeToPhoneLayout, () => phoneLayout.matches);
   const filtersOpen = !onPhone || showFilters;
-  const activeFilters = [merchant, parser, sort !== "newest", ...advancedFilters].filter(Boolean).length;
+  const activeFilters = [tagIds.join(), merchant, sort !== "newest", ...advancedFilters].filter(Boolean).length;
   const [showMore, setShowMore] = useState(() => advancedFilters.some(Boolean));
   const filterKey = [...filters, from, through];
   const filtering = filters.some(Boolean);
@@ -88,7 +98,6 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
     return (!merchant || row.merchantId === merchant) &&
       (!parser || row.parserId === parser) &&
       row.date >= from && row.date <= through &&
-      (!account || row.accountTag === account) &&
       (!tagIds.length || tagIds.some((id) => row.tagIds.includes(id))) &&
       (!enrichment || row.enriched === (enrichment === "enriched")) &&
       (!familiarity || known === (familiarity === "known")) &&
@@ -112,6 +121,37 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
     next.delete("tag");
     for (const id of ids) next.append("tag", id);
     onParamsChange(next);
+  }
+
+  function describeFilter(filter) {
+    const saved = new URLSearchParams(filter.params);
+    const parts = [];
+    const add = (key, describe) => saved.has(key) && parts.push(describe(saved.get(key)));
+    if (filter.search) parts.push(`Search “${filter.search}”`);
+    add("parser", (id) => parsers.get(id) ?? "Unavailable parser");
+    add("merchant", (id) => merchantsByKey.get(id)?.name ?? merchants.find((entry) => entry.id === id)?.name ?? "Unavailable merchant");
+    for (const id of saved.getAll("tag")) parts.push(taxonomy.tags.find((tag) => tag.id === id)?.name ?? "Unavailable tag");
+    add("enrichment", (value) => enrichmentLabels[value] ?? value);
+    add("familiarity", (value) => familiarityLabels[value] ?? value);
+    add("missing", (value) => missingLabels[value] ?? value);
+    add("sort", (value) => expenseSorts[value]?.label ?? value);
+    if (filter.dates !== null) {
+      const savedRange = readDateRange(new URLSearchParams(filter.dates), dates, currentMonth);
+      parts.push(filter.dates === "dates=all" ? "All time" : savedRange.type === "current" ? "This month"
+        : `${formatTransactionDate(savedRange.from)} to ${formatTransactionDate(savedRange.through)}`);
+    }
+    return parts.join(" · ");
+  }
+
+  function applySavedFilter(filter) {
+    setSearch(filter.search);
+    if (advancedKeys.some((key) => new URLSearchParams(filter.params).has(key))) setShowMore(true);
+    onParamsChange(applyFilter(filter, params));
+  }
+
+  function clearSavedFilter(filter) {
+    setSearch("");
+    onParamsChange(clearFilter(filter, params));
   }
 
   function resetFilters() {
@@ -140,6 +180,10 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
             </div>
           )}
         </div>
+        {(rows.length > 0 || canReset || savedFilters.length > 0) && (
+          <SavedFilters filters={savedFilters} params={params} search={search} datesChosen={range.type !== "current"}
+            describe={describeFilter} onApply={applySavedFilter} onClear={clearSavedFilter} onSave={onMerchantSave} />
+        )}
         {(rows.length > 0 || canReset) && (
           <div className="expense-filters" role="group" aria-label={credit ? "Credit filters" : "Expense filters"}>
             <label className="field expense-search">
@@ -156,11 +200,9 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
             </button>
             <Collapse open={filtersOpen} className="expense-filter-panel">
               <div className="expense-filter-fields">
-                <ExpenseSelect label="Parser" value={parser} onChange={(value) => changeFilter("parser", value)}>
-                  <option value="">All parsers</option>
-                  {parser && !parsers.has(parser) && <option value={parser}>Unavailable parser</option>}
-                  {[...parsers].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                </ExpenseSelect>
+                <LabelPicker kind="tags" labels={tagOptions} selectedIds={tagIds} openOnFocus
+                  onSelect={(id) => changeTags([...tagIds, id])}
+                  onRemove={(id) => changeTags(tagIds.filter((tagId) => tagId !== id))} />
                 <ExpenseSelect label="Merchant" value={merchant} onChange={(value) => changeFilter("merchant", value)}>
                   <option value="">All merchants</option>
                   {merchant && !merchantName && <option value={merchant}>{merchant}</option>}
@@ -178,14 +220,11 @@ export function Expenses({ rows, direction, merchants, taxonomy, params, onParam
           <Collapse open={filtersOpen}>
             <Disclosure className="transaction-filters" label="More filters" open={showMore} onToggle={setShowMore}>
               <div className="transaction-filter-fields">
-                <ExpenseSelect label="Account tag" value={account} onChange={(value) => changeFilter("account", value)}>
-                  <option value="">All accounts</option>
-                  {account && !accounts.includes(account) && <option value={account}>{account}</option>}
-                  {accounts.map((name) => <option key={name} value={name}>{name}</option>)}
+                <ExpenseSelect label="Parser" value={parser} onChange={(value) => changeFilter("parser", value)}>
+                  <option value="">All parsers</option>
+                  {parser && !parsers.has(parser) && <option value={parser}>Unavailable parser</option>}
+                  {[...parsers].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </ExpenseSelect>
-                <LabelPicker kind="tags" label="Classification tags" labels={tagOptions} selectedIds={tagIds} openOnFocus
-                  onSelect={(id) => changeTags([...tagIds, id])}
-                  onRemove={(id) => changeTags(tagIds.filter((tagId) => tagId !== id))} />
                 <ExpenseSelect label="Enrichment status" value={enrichment} onChange={(value) => changeFilter("enrichment", value)}>
                   <option value="">Any status</option>
                   <option value="enriched">Enriched</option>

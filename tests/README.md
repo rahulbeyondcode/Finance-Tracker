@@ -36,14 +36,16 @@ npm test
 | Stage the same PDF from two tabs using different parsers at the same time | One statement is added to the shared review. The other tab reports the duplicate. |
 | Open the rejection dialog, then stage another statement from another tab | The stale confirmation fails and both statements remain pending. |
 | Simulate a final save failure, reload, and retry | No statement is committed on failure. The review and raw parser output survive reload; retry saves the whole batch. |
+| Drop a helper JSON or a backup, several files at once, or a file outside a drop zone | A single file is handled as if chosen with the button. Several files are refused. A missed drop does not leave the app. |
 | Drop a PDF at a 320 px viewport width | The import works and the transaction table does not widen the page. |
 | Import a PDF while monitoring network requests | Parsing makes no external requests and does not upload the PDF. |
 | Open every page from the navigation | Each page has the correct heading and initial content, works at 320 px, and can be opened directly after reload. |
 | Use the main pages with a touch viewport, long names, and a resize to tablet widths | Bottom navigation and primary controls are tappable. The parser editor, preview, export, expense filters and merchant drill-down fit at 320 px. Transactions stack on phones, take two or three lines on tablets, and return to columns when there is enough space. |
 | Compare Expenses, Credits and the archive after importing statements | Expenses contains debits; Credits contains credits and has its own total. The archive still shows both directions. |
 | Search and sort expenses | Search matches descriptions, parser names, and PDFs without case sensitivity. Date and amount sorts reorder the visible rows. |
-| Combine month, parser, and merchant filters | Only matching expense rows count toward the total; the filters persist on reload and resetting shows all expenses. |
-| Combine date range, account, classification tag, merchant familiarity, missing details and enrichment status filters | Each view lists only matching rows. Status changes are reflected immediately when the status filter is active. |
+| Combine month, tag, and merchant filters | Only matching expense rows count toward the total; the filters persist on reload and resetting shows all expenses. |
+| Save a filter with and without dates, apply it, replace it, merge its merchant and delete it | One click restores every saved choice. Without saved dates, the dates on screen are kept. The filter survives reload, is shared with Credits and follows a merged merchant. |
+| Combine date range, tag, parser, merchant familiarity, missing details and enrichment status filters | Each view lists only matching rows. Status changes are reflected immediately when the status filter is active. |
 | Mark and reset enrichment for single rows and selections | Confirmation is required. Only the enrichment flag changes, and saved timestamps, titles and other details remain intact. |
 | Follow new-row, matched-helper, conflict and saved-summary counts | Each summary link opens a new tab with the relevant subset. A saved link opens the correct debit or credit view. |
 | Import the same merchant description with different capitalization or an exact alias | The transactions use one merchant identity, and its link filters the Expenses page. |

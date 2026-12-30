@@ -26,7 +26,7 @@ export function MerchantDetailsToggle({ name, label = name, expanded, detailsId,
   );
 }
 
-export function MerchantRowActions({ merchant, taxonomy, onSave, expense }) {
+export function MerchantRowActions({ merchant, taxonomy, onSave, expense, merchantsByKey }) {
   const [editor, setEditor] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const type = expense ? (expense.direction === "credit" ? "credit" : "expense") : "merchant";
@@ -40,6 +40,7 @@ export function MerchantRowActions({ merchant, taxonomy, onSave, expense }) {
       {editor && (editor.expense ? (
         <TransactionEditor row={{ ...editor.expense, merchantName: editor.merchant.details ? editor.merchant.name : editor.expense.merchantAlias }}
           taxonomy={taxonomy} title={`Edit ${type}`} action={`Save ${type}`}
+          merchantChoices={[...merchantsByKey.values()].flatMap(({ details }) => details ?? [])}
           onSave={async (draft) => onSave((await saveExpense(editor.expense, draft)).workspace)}
           onClose={() => setEditor(null)} />
       ) : <MerchantEditor merchant={editor.merchant.details} taxonomy={taxonomy}
@@ -70,7 +71,7 @@ export function MerchantDetails({ id, merchant, source, taxonomy, showExpensesLi
         {details?.nickname && <div><dt>Original name</dt><dd>{details.name}</dd></div>}
         {!source && details?.defaultTitle && <div><dt>Default title</dt><dd>{details.defaultTitle}</dd></div>}
         {!source && details?.defaultDescription && <div><dt>Default description</dt><dd>{details.defaultDescription}</dd></div>}
-        {!source && details?.aliases.length > 0 && <div><dt>Aliases</dt><dd>{details.aliases.join(" · ")}</dd></div>}
+        {!source && details?.aliases.length > 0 && <div><dt>Aliases</dt>{details.aliases.map((alias) => <dd key={alias}>{alias}</dd>)}</div>}
         {category && <div><dt>Category</dt><dd>{category.title}</dd></div>}
         {tags.length > 0 && (
           <div><dt>Tags</dt><dd className="tag-pills">{tags.map((tag) => <TagPill key={tag.id} tag={tag} />)}</dd></div>

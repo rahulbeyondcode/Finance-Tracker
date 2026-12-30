@@ -15,9 +15,10 @@
 
 | Record | Fields | Notes |
 | --- | --- | --- |
-| Workspace | `parsers`, `imports`, `transactionHistory`, `merchants`, `categories`, `tags`, `helpers`, `parserTagVersion`, optional `pendingImport`, optional `analytics`, optional `statementPasswords` | `parserTagVersion: 1` marks that parsers have editable tags. `v2` data without it is converted when loaded and stored with the next change. |
+| Workspace | `parsers`, `imports`, `transactionHistory`, `merchants`, `categories`, `tags`, `helpers`, `parserTagVersion`, optional `pendingImport`, optional `analytics`, optional `statementPasswords`, optional `savedFilters` | `parserTagVersion: 1` marks that parsers have editable tags. `v2` data without it is converted when loaded and stored with the next change. |
 | Analytics choices | `countedTransfers`, `leftOutTagIds` | Own transfers you chose to count, as pairs of transaction IDs, and tags left out of Analytics totals. |
 | Statement passwords | List of text | Passwords that have opened a locked PDF, newest first, without duplicates. Stored as plain text, and included in cloud sync and backups. Ledger has no page to view or edit them. |
+| Saved filter | `id`, `name`, `search`, `params`, `dates` | `params` and `dates` use the page address format. `dates` is `null` when the dates were not saved, and empty for the current month. Names have 1–60 characters and are unique ignoring case. |
 | Parser | `id`, `name`, `code`, `tagIds` | Names have 1–60 characters and are unique ignoring case, width and outer spaces. At least one tag is required. |
 | Import | `id`, `parserId`, `sourceParserName`, `importedAt`, `sourceFile`, `fingerprint`, `currency`, `transactions`, `originalParsedData`, `rowTags`, `defaultTagIds`; optional `issuer`, `accountId`, `statementType`, `period`, `excludedRowIndexes`, `reconciliationDecisions`, `merchantDecisions` | A saved statement, newest first. |
 | Statement row | `date`, `description`, `amount`, `direction`, `balance`, optional `time`, `reference` | Identified by statement ID and position. A missing balance is `null`. |

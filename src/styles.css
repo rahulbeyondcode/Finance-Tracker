@@ -103,7 +103,15 @@ a.local-badge:hover { border-color: var(--pink-dark); }
 .sync-note { padding: 14px 20px; border-top: 1px solid var(--line-soft); }
 .main-content { max-width: var(--content-width); margin: 0 auto; padding: 36px var(--page-gutter) 24px; }
 .page-intro { position: relative; display: flex; align-items: center; gap: 22px; margin-bottom: 24px; padding: 22px clamp(20px, 2.6vw, 34px); border-radius: 30px; background: radial-gradient(circle at 92% 118%, #ffffff8c 0 74px, transparent 75px), radial-gradient(circle at 80% -22%, #ffffff73 0 58px, transparent 59px), var(--banner); }
-.mascot { display: block; width: 96px; height: auto; flex: none; }
+/* --excite eases between 0 and 1, so the puppy settles smoothly when a file is dragged away. */
+@property --excite { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --hop { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --squash { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --wiggle { syntax: "<number>"; inherits: true; initial-value: 0; }
+.mascot { display: block; width: 96px; height: auto; flex: none; overflow: visible; }
+.dragging:not(.has-file) .mascot { --excite: 1; }
+.mascot-calm { opacity: calc(1 - var(--excite)); }
+.mascot-joy { opacity: var(--excite); }
 .intro-mascot { width: 132px; margin-block: -8px; }
 .intro-copy { flex: 1; min-width: 0; }
 h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; letter-spacing: -.02em; line-height: 1.14; }
@@ -159,12 +167,12 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 .backup-file .mascot { width: 132px; }
 .backup-file.has-file .mascot { width: 84px; }
 .drop-zone strong { font-size: 13px; }
-.drop-zone p, .file-details span { color: var(--muted); font-size: 12px; }
+.drop-zone p, .file-details > span { color: var(--muted); font-size: 12px; }
 .drop-touch-label { display: none; }
 .drop-zone .choose-pdf { min-height: 33px; margin-top: 3px; font-size: 12px; padding: 6px 10px; }
 .drop-zone.has-file { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 68px; text-align: left; }
 .file-details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.file-details span { display: block; margin-top: 4px; }
+.file-details > span { display: block; margin-top: 4px; }
 .icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 10px; color: var(--muted); background: transparent; }
 .icon-button:not(:disabled):hover { background: var(--lavender-soft); color: var(--lavender-dark); }
 .segmented { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-strong); }
@@ -273,7 +281,28 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 .calendar-range span { color: var(--muted); font-size: .75em; font-weight: 700; }
 .calendar-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar-presets .button[aria-pressed="true"]:not(:disabled) { border-color: var(--lavender); background: #fff; color: var(--lavender-dark); box-shadow: inset 0 0 0 1px var(--lavender); }
-.expense-filters { display: grid; grid-template-columns: minmax(180px, 1.6fr) repeat(3, minmax(108px, 1fr)) auto; align-items: end; gap: 10px; padding: 13px 20px; border-bottom: 1px solid var(--line); background: var(--tint); }
+.saved-filters { display: grid; gap: 10px; padding: 13px clamp(12px, 3vw, 20px); border-bottom: 1px solid var(--line); }
+.saved-filters-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.saved-filters h3 { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 800; }
+.saved-filters h3 svg { color: var(--lavender); }
+.saved-filters .field-hint, .saved-filters .notice { margin: 0; overflow-wrap: anywhere; }
+.saved-filter-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.saved-filter { display: inline-flex; min-width: 0; max-width: 100%; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 19px; background: #fff; }
+.saved-filter:hover { border-color: var(--lavender); }
+.saved-filter[data-active] { border-color: var(--lavender); background: var(--lavender); }
+.saved-filter button { min-height: 34px; border: 0; background: transparent; color: var(--lavender-dark); font-size: 13px; font-weight: 750; }
+.saved-filter[data-active] button { color: #fff; }
+.saved-filter button:focus-visible { outline-offset: -3px; border-radius: 19px; }
+.saved-filter[data-active] button:focus-visible { outline-color: #fff; }
+.saved-filter-apply { min-width: 0; padding: 5px 4px 5px 14px; overflow-wrap: anywhere; text-align: start; }
+.saved-filter-delete { display: grid; flex: none; place-items: center; width: 32px; padding: 0; opacity: .75; }
+.saved-filter-delete:hover { opacity: 1; }
+.saved-filter-form { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); align-items: end; gap: 10px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--tint); }
+.saved-filter-form > :is(.field-hint, .notice, .saved-filter-actions) { grid-column: 1 / -1; }
+.saved-filter-dates { display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 39px; font-size: 13px; font-weight: 650; cursor: pointer; }
+.saved-filter-dates input { width: 17px; height: 17px; margin: 0; accent-color: var(--lavender); }
+.saved-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.expense-filters { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(150px, 1.4fr) repeat(2, minmax(108px, 1fr)) auto; align-items: end; gap: 10px; padding: 13px 20px; border-bottom: 1px solid var(--line); background: var(--tint); }
 .expense-filter-panel, .expense-filter-fields { display: contents; }
 .transaction-filters { padding: 10px clamp(12px, 3vw, 20px); border-bottom: 1px solid var(--line); background: var(--tint); }
 .transaction-filter-fields {
@@ -284,7 +313,6 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
   margin-top: 8px;
 }
 .transaction-filter-fields select { width: 100%; }
-.transaction-filter-fields .label-picker { grid-column: span 2; }
 .enrichment-badge {
   display: block;
   min-height: 28px;
@@ -367,6 +395,8 @@ h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 38px); font-weight: 900; lette
 .label-popup > .field-hint { padding: 6px; }
 .label-options { margin: 0; padding: 0; list-style: none; }
 .label-options li { padding: 8px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; }
+.label-options li[data-group-start] { position: relative; margin-top: 11px; }
+.label-options li[data-group-start]::before { content: ""; position: absolute; inset: -6px 4px auto; border-top: 1px solid var(--line-strong); }
 .label-options li:is(:hover, [data-active], [aria-selected="true"]) { background: var(--lavender-soft); }
 .label-add { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; }
 .tag-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
@@ -505,7 +535,8 @@ td { border-top: 1px solid var(--line-soft); }
   background: var(--pink-tint);
   color: var(--pink-dark);
 }
-.helper-file-info { display: flex; flex: 1 1 126px; align-items: center; gap: 9px; min-width: 0; }
+.helper-file.dragging, .backup-file.dragging { background: var(--lavender-soft); border-color: var(--lavender); }
+.helper-file-info { display: flex; flex: 1 1 240px; align-items: center; gap: 9px; min-width: 0; }
 .helper-file-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 .helper-file strong, .backup-file strong, .backup-preview strong { color: var(--ink); font-size: 13px; }
 .helper-upload-body .notice, .backup-body .notice { margin: 0; }
@@ -1323,6 +1354,8 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .tag-pill button { position: relative; width: 28px; height: 28px; }
   :is(.enrichment-badge, .tag-pill button)::after { content: ""; position: absolute; inset: -7px; }
   .expense-checkbox { min-width: 44px; min-height: 44px; }
+  .saved-filter button, .saved-filter-dates { min-height: 44px; }
+  .saved-filter-delete { width: 44px; }
   .expense-selection .expense-checkbox { margin: -6px; }
   .expense-selection-count { line-height: 44px; }
   .time-picker-clear { margin-block: -14px; padding-block: 14px; }
@@ -1444,6 +1477,7 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .calendar-range { margin-block: 1px 3px; }
   .calendar-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calendar-presets .button:first-child { grid-column: 1 / -1; }
+  .saved-filter-form { grid-template-columns: minmax(0, 1fr); }
   .expense-filters { row-gap: 0; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .expense-search { grid-column: span 2; }
   .filter-toggle { display: inline-flex; padding-inline: 12px; }
@@ -1451,7 +1485,7 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .expense-filter-panel { display: flow-root; grid-column: 1 / -1; }
   .expense-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 10px; padding-top: 10px; }
   .expense-filter-fields .field:last-of-type { grid-column: span 2; }
-  .expense-filter-fields .field:not(:last-of-type) { grid-column: 1 / -1; }
+  .expense-filter-fields .field:not(:last-of-type), .expense-filter-fields .field.label-picker { grid-column: 1 / -1; }
   .expense-bulk-toolbar { padding-inline: 14px; }
   .expense-bulk-actions { width: 100%; }
   .expense-bulk-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1461,7 +1495,6 @@ a.summary-item:hover { background: var(--lavender-soft); }
 
 @media (max-width: 420px) {
   .sidebar .brand small { display: none; }
-  .transaction-filter-fields .label-picker { grid-column: 1 / -1; }
   .sidebar nav a { font-size: 10px; }
   .page-tabs a { gap: 5px; padding-inline: 4px; font-size: 13px; }
   .analytics-tabs a { font-size: 12px; }
@@ -1504,6 +1537,17 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .merchant-summary-row, .local-data-helper-row { transition: background-color .15s; }
   /* Keep in step with the slide in Disclosure.jsx. */
   .disclosure-arrow { transition: transform .26s cubic-bezier(.33, 0, .2, 1); }
+  .drop-zone, .helper-file, .backup-file { transition: background-color .25s, border-color .25s; }
+  :is(.drop-zone, .helper-file, .backup-file) .mascot { transition: --excite .4s ease-out; animation: puppy-hop .62s infinite, puppy-wiggle .31s ease-in-out infinite; }
+  .mascot-hop {
+    transform-origin: 60px 110px;
+    translate: 0 calc(var(--hop) * var(--excite) * -13px);
+    scale: calc(1 + var(--squash) * var(--excite) * .05) calc(1 - var(--squash) * var(--excite) * .07);
+  }
+  .mascot-shadow { transform-origin: 60px 109px; scale: calc(1 - var(--hop) * var(--excite) * .25); }
+  .mascot-tail { rotate: calc(var(--wiggle) * var(--excite) * 16deg); }
+  .mascot-ear { rotate: calc(var(--hop) * var(--excite) * 22deg); }
+  .mascot-clock-hand { transform-origin: 60px 95px; animation: puppy-clock 8s steps(8) infinite; }
   .mascot-head { transform-origin: 60px 74px; animation: puppy-tilt 8s ease-in-out infinite; }
   .mascot-eyes { transform-origin: 60px 44px; animation: puppy-blink 4.5s linear infinite; }
   .mascot-tail { animation: puppy-wag 4s ease-in-out infinite; }
@@ -1521,6 +1565,15 @@ a.summary-item:hover { background: var(--lavender-soft); }
   .mascot-wonder { transform-origin: 60px 74px; animation: puppy-wonder 3.6s ease-in-out infinite; }
   .mascot-question { animation: puppy-snore 2.4s ease-in-out infinite; }
   .brand-mark .mascot * { animation: none; }
+  @keyframes puppy-hop {
+    0% { --hop: 0; --squash: 1; animation-timing-function: ease-out; }
+    15% { --hop: 0; --squash: 0; animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+    50% { --hop: 1; --squash: 0; animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+    85% { --hop: 0; --squash: 0; animation-timing-function: ease-in; }
+    100% { --hop: 0; --squash: 1; }
+  }
+  @keyframes puppy-wiggle { 0%, 100% { --wiggle: -1; } 50% { --wiggle: 1; } }
+  @keyframes puppy-clock { to { transform: rotate(360deg); } }
   @keyframes puppy-tilt { 0%, 52%, 86%, 100% { transform: none; } 60%, 78% { transform: rotate(7deg); } }
   @keyframes puppy-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(.08); } }
   @keyframes puppy-wag { 0%, 50%, 100% { transform: none; } 6%, 19%, 32% { transform: rotate(15deg); } 12%, 25%, 38% { transform: rotate(-10deg); } }

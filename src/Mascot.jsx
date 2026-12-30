@@ -103,9 +103,17 @@ const heart = "M0 5.5c-5-3.5-7-6-7-9a3.6 3.6 0 0 1 7-1 3.6 3.6 0 0 1 7 1c0 3-2 5
 
 function Eyes({ paint, mood }) {
   if (mood === "asleep") return <path d="M41 45q5 4.5 10 0M69 45q5 4.5 10 0" stroke="#4b332a" strokeWidth="2.2" />;
-  if (mood === "happy") return <path d="M40.5 46.5q5.5-7 11 0M68.5 46.5q5.5-7 11 0" stroke="#4b332a" strokeWidth="2.6" />;
+  const smile = <path d="M40.5 46.5q5.5-7 11 0M68.5 46.5q5.5-7 11 0" stroke="#4b332a" strokeWidth="2.6" />;
+  if (mood === "happy") return smile;
   const eyes = <g className="mascot-eyes"><Eye paint={paint} x={46} /><Eye paint={paint} x={74} /></g>;
-  if (mood !== "reading") return eyes;
+  if (mood !== "reading") {
+    return (
+      <>
+        <g className="mascot-calm">{eyes}</g>
+        <g className="mascot-joy">{smile}</g>
+      </>
+    );
+  }
   return (
     <>
       <g className="mascot-scan">{eyes}</g>
@@ -269,7 +277,7 @@ function RestoringPuppy({ paint }) {
     <>
       <path d="M22 86 9 74l8-7 15 13ZM98 86l13-12-8-7-15 13Z" fill="#c9b2f3" />
       <g clipPath={paint("chest")}>
-        <g className="mascot-peek"><Sitting paint={paint}><Head paint={paint} /></Sitting></g>
+        <g className="mascot-peek"><g className="mascot-hop"><Sitting paint={paint}><Head paint={paint} /></Sitting></g></g>
       </g>
       <path d="M22 85h76v22a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4Z" fill="#ab8ce3" />
       <path d="M22 85h76" stroke="#c9b2f3" strokeWidth="3" />
@@ -288,6 +296,23 @@ function RestoringPuppy({ paint }) {
   );
 }
 
+// The clock stands for the transaction times that helper files add.
+function TimingPuppy({ paint }) {
+  return (
+    <Sitting paint={paint}>
+      <Head paint={paint} className="mascot-head" />
+      <path d="M49 84l-4-4M71 84l4-4M52 107l-3 4M68 107l3 4" stroke="#8a68cc" strokeWidth="3" />
+      <circle cx="60" cy="95" r="14.5" fill="#fffdff" stroke="#ab8ce3" strokeWidth="3.4" />
+      <path d="M60 84.5v1.5M60 104v1.5M49.5 95h1.5M69 95h1.5" stroke="#c4abee" strokeWidth="1.8" />
+      <path className="mascot-clock-hand" d="M60 95v-7.5" stroke="#ff8fb8" strokeWidth="2.2" />
+      <path d="M60 95l4.5 2.5" stroke="#8a68cc" strokeWidth="2.6" />
+      <circle cx="60" cy="95" r="1.8" fill="#8a68cc" />
+      <Paw paint={paint} x={43} y={96} />
+      <Paw paint={paint} x={77} y={96} />
+    </Sitting>
+  );
+}
+
 const poses = {
   awake: AwakePuppy,
   asleep: SleepingPuppy,
@@ -297,6 +322,7 @@ const poses = {
   saving: SavingPuppy,
   guarding: GuardingPuppy,
   restoring: RestoringPuppy,
+  timing: TimingPuppy,
 };
 const wideShadow = new Set(["asleep", "saving", "guarding", "restoring"]);
 
@@ -307,7 +333,7 @@ export default function Mascot({ pose = "awake", className = "" }) {
   return (
     <svg className={`mascot ${className}`} viewBox="0 0 120 114" fill="none" strokeLinecap="round" aria-hidden="true" focusable="false">
       <defs>
-        <clipPath id={`${id}chest`}><path d="M0 0h120v100H0Z" /></clipPath>
+        <clipPath id={`${id}chest`}><path d="M0-30h120v130H0Z" /></clipPath>
         <radialGradient id={`${id}coat`} cx=".45" cy=".25" r=".8">
           <stop stopColor="#fff2d8" /><stop offset=".55" stopColor="#fbdcab" /><stop offset="1" stopColor="#e2ad6c" />
         </radialGradient>
@@ -321,8 +347,9 @@ export default function Mascot({ pose = "awake", className = "" }) {
           <stop stopColor="#8a5a3c" /><stop offset=".55" stopColor="#402a25" /><stop offset="1" stopColor="#2a1b1b" />
         </radialGradient>
       </defs>
-      <ellipse cx="60" cy="109" rx={wideShadow.has(pose) ? 50 : 34} ry="4" fill="#8a6bb8" opacity=".18" />
-      <Puppy paint={paint} />
+      <ellipse className="mascot-shadow" cx="60" cy="109" rx={wideShadow.has(pose) ? 50 : 34} ry="4" fill="#8a6bb8" opacity=".18" />
+      {/* The restoring puppy hops inside its chest instead. */}
+      <g className={pose === "restoring" ? undefined : "mascot-hop"}><Puppy paint={paint} /></g>
     </svg>
   );
 }

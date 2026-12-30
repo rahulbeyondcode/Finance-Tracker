@@ -46,7 +46,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | [App.jsx](../src/App.jsx) | Navigation, routes, page titles, focus, workspace state and refresh from other tabs. |
 | [workspace.js](../src/workspace.js) | All storage reads and writes, and the rules for each change to saved data. |
 | [transactionData.js](../src/transactionData.js) | Dates, times, money, totals, merchant keys and groups, review warnings and summary-link encoding. |
-| [Mascot.jsx](../src/Mascot.jsx) | The furry Labrador puppy, drawn as SVG from generated fur shapes, in eight poses. See [Puppy poses](#puppy-poses). |
+| [Mascot.jsx](../src/Mascot.jsx) | The furry Labrador puppy, drawn as SVG from generated fur shapes, in nine poses. See [Puppy poses](#puppy-poses). |
 | [styles.css](../src/styles.css) | All styling, including the colour tokens, phone layouts, focus states and reduced motion. See [Visual design](#visual-design). |
 
 ### Import and review
@@ -70,6 +70,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | [helperData.js](../src/helperData.js) | Helper JSON validation, normalisation and duplicate handling. |
 | [HelperUpload.jsx](../src/HelperUpload.jsx), [HelperReview.jsx](../src/HelperReview.jsx) | File choice, sample download and the review table. |
 | [enrichment.js](../src/enrichment.js) | Matching helper times to transactions, merchant defaults and preview edits. |
+| [useFileDrop.js](../src/useFileDrop.js) | Shared drag-and-drop for the statement, helper and backup uploads. Files dropped elsewhere on those pages are ignored. |
 | [HelperConflict.jsx](../src/HelperConflict.jsx) | Dialog for choosing between helper records. |
 
 ### Transactions, merchants and labels
@@ -77,6 +78,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | File | Responsibility |
 | --- | --- |
 | [Spending.jsx](../src/Spending.jsx) | The Expenses and Credits pages: search, filters, sorting and totals. |
+| [SavedFilters.jsx](../src/SavedFilters.jsx), [savedFilters.js](../src/savedFilters.js) | Saving, applying and deleting named filters on Expenses and Credits. |
 | [DateRangeCalendar.jsx](../src/DateRangeCalendar.jsx), [calendar.js](../src/calendar.js) | The Expenses and Credits calendar, its month and year picker, and the date range in the page address. Missing or invalid dates mean the current month. |
 | [Analytics.jsx](../src/Analytics.jsx), [AnalyticsCharts.jsx](../src/AnalyticsCharts.jsx), [analytics.js](../src/analytics.js) | The Analytics page, its charts, and every calculation behind it. |
 | [ExpenseBulkActions.jsx](../src/ExpenseBulkActions.jsx), [expenseExport.js](../src/expenseExport.js) | Row selection, bulk changes, and PDF and JSON export. |
@@ -119,7 +121,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 | Route | Page | Parameters |
 | --- | --- | --- |
 | `#import` | Statement imports. Also used for an empty or unknown route. | `review`, `direction`, `batch`, `run`, `section` |
-| `#expenses`, `#credits` | Expenses and Credits | `from` with `through`, or `dates=all`; `parser`, `merchant`, `sort`, `account`, `tag` (repeated for each one), `enrichment`, `familiarity`, `missing`, `selection`, `result` |
+| `#expenses`, `#credits` | Expenses and Credits | `from` with `through`, or `dates=all`; `parser`, `merchant`, `sort`, `tag` (repeated for each one), `enrichment`, `familiarity`, `missing`, `selection`, `result` |
 | `#analytics` | Analytics | `view`, `period` (`YYYY-MM`, `3m`, `6m`, `12m`, `fy-YYYY` or `all`), `account`, `currency` |
 | `#merchants` | Merchants | None |
 | `#merge-merchants` | Merge wizard | None |
@@ -134,7 +136,7 @@ The review is recalculated from the saved workspace each time. `pendingImport` s
 - Filter changes replace the current URL, so they survive a reload without filling the browser history.
 - `batch` and `run` tie a summary link to one review and one enrichment run. If either has changed, the page says the summary is unavailable instead of showing different rows.
 - `selection` holds the transaction IDs from a post-save summary in a compact encoding.
-- A filter whose value no longer exists stays selected. Parsers and tags are shown as unavailable; a merchant shows its ID and an account its name.
+- A filter whose value no longer exists stays selected. Parsers and tags are shown as unavailable; a merchant shows its ID.
 
 ## State
 
@@ -172,11 +174,14 @@ Each pose has one job and follows what is on the page, never a timer. Nothing is
 | --- | --- | --- |
 | `awake` | Welcome | Page banner, brand mark, and the upload box while no PDF is chosen |
 | `reading` | A PDF is chosen or being read | Upload box, beside the file name |
-| `happy` | An import was saved, or a backup restored | Upload box, until another file is chosen or the page is reloaded; **Restore a backup** tab after a restore |
+| `happy` | An import was saved, a helper file received, or a backup restored | Upload box, until another file is chosen or the page is reloaded; **Restore a backup** tab after a restore; helper upload box while its file is reviewed and after it is added |
 | `asleep` | Nothing here yet | Empty Expenses, Credits, Merchants, Parser Library and transaction lists |
 | `confused` | Filters or search match nothing | Expenses, Credits, the import review, and the archive filtered to a parser without rows |
 | `saving` | Data goes into the chest | **Save a backup** tab |
 | `guarding` | The chest is locked and safe | **Save a backup** tab, after a download starts |
 | `restoring` | Data comes back out of the chest | **Restore a backup** tab |
+| `timing` | Waiting for a helper file, which adds transaction times | Helper upload box |
+
+While a file is dragged over an upload box, its puppy hops, wags and smiles with a closed mouth. It eases back to normal if the file leaves. This is the `--excite` value in [styles.css](../src/styles.css), not a pose, and it does not run once the box holds a file. With reduced motion, only the eyes change.
 
 Keep the puppy out of review tables, editors, delete confirmations and error messages, where the user needs to concentrate on their money.

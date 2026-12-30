@@ -31,6 +31,7 @@ Requirements and acceptance scenarios: [Developer handoff](FINANCIAL_TRACKER_HAN
 - Dates always have the month in the middle, with a four-digit year first or last. Helper amounts can be plain numbers or text; signs and currency symbols are rejected.
 - Backups is one page with **Save a backup** and **Restore a backup** tabs. The interface avoids “import” and “export” for backups, because “import” already means statements.
 - Expenses and Credits open on the current month. Two calendar clicks choose a range, in either order; the arrows select a whole month unless a second date is awaited. **All time** fills in the first and last transaction dates.
+- Typing in a merchant picker keeps the merchant already picked until another is chosen or it is cleared with **X**. So picking one merchant, typing something else and then using **Link merchant** links the first one. This was confirmed in a browser for Edit merchant; the merchant match dialog shares the code but was not tested. On 29 December 2026 Rahul reviewed this and chose to leave it as is, rather than clear the pick on typing.
 
 ## Known issues
 

@@ -185,7 +185,7 @@ export function getReviewState(row) {
 }
 
 function TransactionRow({
-  row, itemName, merchant, taxonomy, band, startsDate, onMerchantSave, selected, onToggleExpense, showSourceFile, onResolve, onEdit,
+  row, itemName, merchant, merchantsByKey, taxonomy, band, startsDate, onMerchantSave, selected, onToggleExpense, showSourceFile, onResolve, onEdit,
   onChangeEnrichment, onToggleExcluded, onViewMerchantHistory, reviewBusy,
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -297,7 +297,8 @@ function TransactionRow({
       )}
       {merchant && (
         <TableCell className="merchant-row-actions">
-          <MerchantRowActions merchant={merchant} taxonomy={taxonomy} onSave={onMerchantSave} expense={row} />
+          <MerchantRowActions merchant={merchant} taxonomy={taxonomy} onSave={onMerchantSave} expense={row}
+            merchantsByKey={merchantsByKey} />
         </TableCell>
       )}
       {onResolve && (
@@ -377,6 +378,7 @@ export function TransactionTable({
               band={dateBands.get(row.date)}
               startsDate={index > 0 && row.date !== rows[index - 1].date}
               merchant={merchantsByKey?.get(row.merchantId)}
+              merchantsByKey={merchantsByKey}
               taxonomy={taxonomy}
               onMerchantSave={onMerchantSave}
               selected={selectedExpenseKeys?.has(row.id)}
